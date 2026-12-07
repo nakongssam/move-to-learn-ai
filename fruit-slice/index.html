@@ -64,7 +64,7 @@
       <option value="mouse">마우스·터치 — 드래그해서 베기</option>
     </select>
     <button id="go">시작하기</button>
-    <a href="../" style="display:block;margin-top:12px;color:#7a4fd6;font-size:14px;text-decoration:none">🏠 게임 목록으로</a>
+    <a href="../" style="display:block;margin-top:12px;color:#7a4fd6;font-size:14px;text-decoration:none">🏠 학습 활동 목록으로</a>
     <p id="status"></p>
     <p class="tip">웹캠 모드는 카메라 권한을 허용해야 해요.<br>영상은 이 컴퓨터 안에서만 처리되고 어디에도 전송되지 않아요.</p>
   </div>
@@ -73,6 +73,7 @@
 
 <script type="module">
 import { sendToSheet, setupLeaderboard } from "../common/sheet.js?v=3";
+import { GAMIFY, askChoice, askReflection, drawClassBars, drawLandmarks, drawReadout, addDataNotice, hideGameFields, overlayOpen } from "../common/learn.js?v=1";
 const GAME_ID = "fruit";
 // =====================================================================
 // 설정
@@ -86,10 +87,11 @@ const W = 1280, H = 720;
 const STAGES = [
   { name: "1단계", title: "과일을 갈라라!", kind: "sep", waves: 3, n: 36, drift: 0.05 },
   { name: "2단계", title: "뒤섞인 데이터", kind: "noisy", waves: 3, n: 40, drift: 0.07 },
-  { name: "3단계", title: "나 vs 컴퓨터", kind: "light", waves: 1, n: 40, drift: 0.04 },
-  { name: "보스", title: "XOR 과일 그릇", kind: "xor", waves: 1, n: 40, drift: 0.03 },
+  { name: "3단계", title: "내가 퍼셉트론", kind: "manual", waves: 1, n: 30, drift: 0 },
+  { name: "4단계", title: "나와 퍼셉트론 비교", kind: "light", waves: 1, n: 40, drift: 0.04 },
+  { name: "5단계", title: "XOR 과일 그릇", kind: "xor", waves: 1, n: 40, drift: 0.03 },
 ];
-const WAVE_TIME = 12, WAVE2_TIME = 18;
+const WAVE_TIME = 12, WAVE2_TIME = 18, MAN_TIME = 20, MAN_ROUNDS = 3, MAN_LR = 0.5;
 const SLASH_START_SPEED = 1300, SLASH_END_SPEED = 450, SLASH_MIN_LEN = 220, SLASH_COOLDOWN = 0.5;
 const STEPS_PER_SEC = 30, MAX_EPOCHS = 6;
 const RANKS = [[0, "견습생"], [300, "과일 칼잡이"], [700, "데이터 닌자"], [1100, "AI 닌자"]];
@@ -101,17 +103,30 @@ const FONT = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJ
 const INSIGHT = [
   ["내가 벤 선은 하나의 식이에요:   w1·x + w2·y + b = 0", "Q. 선을 기울이면 어떤 숫자가 바뀔까?  평행하게 옮기면?"],
   ["Q. 100%가 안 된 건 내 탓일까, 데이터 탓일까?", "좋은 분류기는 '완벽한 선'이 아니라 '가장 좋은 선'을 찾아요."],
-  ["Q. 컴퓨터는 아무렇게나 그은 선에서 시작했어요.", "   무엇을 보고 선을 고쳤을까요?  (힌트: 틀린 과일)"],
+  ["퍼셉트론은 틀린 과일 하나를 볼 때마다  w ← w + lr·y·x  로 선을 조금 옮겨요.", "Q. 내가 옮긴 선과 규칙이 옮긴 선은 어떻게 달랐나요?"],
+  ["Q. 퍼셉트론은 아무렇게나 그은 선에서 시작했어요.", "   무엇을 보고 선을 고쳤을까요?  (힌트: 틀린 과일)"],
   ["XOR은 선 하나로는 절대 못 나눠요 — 사람도, 퍼셉트론도.", "선 두 개 + 조합 = 은닉층 = 신경망!"],
+];
+// 단계 사이 성찰 질문 (DP7-2) — 답은 기록(mode=reflection)에 저장
+const REFLECT = [
+  ["선을 어디에, 어떻게 그었을 때 정확도가 높았나요?", "내 손이 그은 선을 숫자로 나타내려면 무엇이 필요할까요?"],
+  ["어떤 직선도 100%가 안 된 까닭은 무엇일까요? 그래도 '가장 좋은 선'은 어떻게 고를까요?"],
+  ["틀린 과일을 바로잡으려고 선을 어느 쪽으로 옮겼나요?", "규칙(w ← w + lr·y·x)이 옮긴 선과 비교하면 무엇이 같고 무엇이 달랐나요?"],
+  ["내 예측과 실제 결과가 같았나요? 학습률이나 시작 선을 바꾸면 무엇이 달라질까요?"],
+  ["왜 직선 하나로는 나눌 수 없었나요? 선 두 개는 이 문제를 어떻게 풀었나요?"],
 ];
 const INTRO = {
   sep: [["식탁 위에 사과와 블루베리가 놓여 있어요.", C.TEXT], ["엄지와 검지를 붙인 채 끌었다가 떼면 베어져요. (마우스는 드래그)", C.TEXT],
         ["내가 벤 선 = 결정 경계(decision boundary)", C.GOLD]],
   noisy: [["이번엔 데이터가 뒤섞였어요. 엉뚱한 쪽에 있는 과일도 있어요.", C.TEXT],
           ["그래도 '가장 좋은 선'을 찾을 수 있을까요?", C.GOLD]],
-  light: [["먼저 내가 베고, 같은 과일로 컴퓨터가 학습해요.", C.TEXT],
-          ["컴퓨터가 선을 한 단계씩 고쳐 가는 모습을 지켜보세요.", C.TEXT],
-          ["컴퓨터를 이길 수 있을까요?", C.GOLD], ["(+ / - 키: 컴퓨터의 학습률 바꾸기)", C.GRAY]],
+  manual: [["이번엔 내가 퍼셉트론의 학습 한 단계를 직접 해 봐요.", C.TEXT],
+           ["처음 선은 아무렇게나 그어져 있어요. 보라 원으로 표시된 '틀린 과일' 하나를 보고", C.TEXT],
+           ["그 과일이 제 편에 오도록 선을 다시 베어 옮겨 보세요.", C.TEXT],
+           ["그다음 퍼셉트론 규칙이 같은 과일을 보고 선을 어떻게 옮기는지 겹쳐 보여 줘요.", C.GOLD]],
+  light: [["먼저 내가 베고, 같은 과일로 퍼셉트론이 학습해요.", C.TEXT],
+          ["학습을 시작하기 전에 학습률과 시작 선을 고르고, 결과를 예측해 보세요.", C.TEXT],
+          ["퍼셉트론이 선을 한 단계씩 고쳐 가는 모습을 지켜보세요.", C.GOLD]],
   xor: [["마지막 과일 그릇! 사과와 블루베리가 대각선으로 놓여 있어요.", C.TEXT],
         ["한 번에 갈라 보세요… 할 수 있다면요.", C.TEXT], ["생각해 보기: 직선 하나로 가능할까?", C.GOLD]],
 };
@@ -204,9 +219,9 @@ function genData(kind, n, drift) {
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (let i = 0; i < per; i++)
       data.push([sx * 0.5 + gauss() * 0.13, sy * 0.5 + gauss() * 0.13, sx * sy]);
   } else {
-    const dist = { sep: 0.5, noisy: 0.28, light: 0.33 }[kind];
-    const sd = { sep: 0.16, noisy: 0.24, light: 0.2 }[kind];
-    const flip = { sep: 0, noisy: 0.08, light: 0.05 }[kind];
+    const dist = { sep: 0.5, noisy: 0.28, manual: 0.45, light: 0.33 }[kind];
+    const sd = { sep: 0.16, noisy: 0.24, manual: 0.17, light: 0.2 }[kind];
+    const flip = { sep: 0, noisy: 0.08, manual: 0, light: 0.05 }[kind];
     const th = Math.random() * 2 * Math.PI, cx = dist * Math.cos(th), cy = dist * Math.sin(th);
     for (let i = 0; i < n; i++) {
       let lab = i < n / 2 ? 1 : -1;
@@ -246,14 +261,20 @@ function fmtW(w) {
   const f = v => (v >= 0 ? "+" : "−") + Math.abs(v / nn).toFixed(2);
   return `${f(w[0])}x ${f(w[1])}y ${f(w[2])} = 0`;
 }
+// 단계적 공개 2단계: 가중치와 편향을 따로 보여 줌 (방향만 의미 있으므로 길이 1로 맞춤)
+function fmtParts(w) {
+  const nn = Math.hypot(w[0], w[1]) || 1, f = v => (v / nn >= 0 ? " " : "−") + Math.abs(v / nn).toFixed(2);
+  return `w1 =${f(w[0])}   w2 =${f(w[1])}   b =${f(w[2])}`;
+}
+const fmtNum = v => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
 
 class Perceptron {
   // 데이터를 하나씩 보고, 틀리면 w ← w + lr·y·x 로 선을 조금 옮김.
   // 노이즈가 있으면 계속 흔들리므로 '지금까지 가장 좋았던 선'(pocket)을 따로 기억.
-  constructor(fr, lr) {
+  constructor(fr, lr, initW = null) {
     this.X = fr.map(f => [f.x, f.y, 1]); this.y = fr.map(f => f.label); this.lr = lr;
     const ang = Math.random() * 2 * Math.PI;
-    this.w = [Math.cos(ang) * 0.5, Math.sin(ang) * 0.5, (Math.random() * 1.2 - 0.6) * 0.5];
+    this.w = initW ? [...initW] : [Math.cos(ang) * 0.5, Math.sin(ang) * 0.5, (Math.random() * 1.2 - 0.6) * 0.5];
     this.order = this.X.map((_, i) => i); this.shuffle();
     this.i = 0; this.epoch = 1; this.steps = 0; this.updates = 0; this.epochUpdates = 0;
     this.cur = null; this.updated = false; this.done = false;
@@ -334,7 +355,10 @@ const PINCH_MIN_LEN = 160;
 // =====================================================================
 // 게임
 // =====================================================================
-const S = { INTRO: 1, AIM: 2, JUDGE: 3, MACHINE: 4, COMPARE: 5, UNLOCK: 6, AIM2: 7, JUDGE2: 8, STAGE_END: 9, FINAL: 10 };
+const S = { INTRO: 1, AIM: 2, JUDGE: 3, MACHINE: 4, COMPARE: 5, UNLOCK: 6, AIM2: 7, JUDGE2: 8, STAGE_END: 9, FINAL: 10,
+            MAN_AIM: 11, MAN_JUDGE: 12, PREDICT: 13, REFLECT: 14 };
+const AIMING = new Set([S.AIM, S.AIM2, S.MAN_AIM]);
+const now_ = () => performance.now() / 1000;
 const rankOf = xp => { let n = RANKS[0][1]; for (const [need, nm] of RANKS) if (xp >= need) n = nm; return n; };
 const FIELD = [60, 140, W - 60, H - 40];
 const toPx = (x, y) => [FIELD[0] + (x + 1) / 2 * (FIELD[2] - FIELD[0]), FIELD[1] + (1 - y) / 2 * (FIELD[3] - FIELD[1])];
@@ -349,7 +373,7 @@ class Game {
   get st() { return STAGES[this.stageIdx]; }
   setState(s, now) {
     this.state = s; this.tState = now;
-    if (s === S.STAGE_END || s === S.FINAL)   // 단계가 끝날 때마다 순위표용 누적 XP 전송
+    if (GAMIFY && (s === S.STAGE_END || s === S.FINAL))   // (?game 모드) 단계가 끝날 때마다 순위표용 누적 XP 전송
       sendToSheet({ kind: "score", game: GAME_ID, room: this.room || "", nickname: this.nickname || this.player,
                     player: this.player, student_id: this.studentId || "", name: this.studentName || "",
                     condition: this.condition, stage: this.st.name, xp: this.xp });
@@ -358,19 +382,81 @@ class Game {
     this.wave = 0; this.accs = []; this.stageXp = 0; this.newBadges = [];
     this.fruits = []; this.machine = null; this.userW = null; this.userAcc = 0; this.slashes = [];
     this.dAcc = 0; this.wD1 = null; this.wD2 = null; this.dMap = new Map();
+    this.pred = null; this.man = null;
     this.setState(S.INTRO, now);
   }
   startWave(now) {
     this.wave++;
     this.fruits = genData(this.st.kind, this.st.n, this.st.drift);
     this.userW = null; this.userAcc = 0; this.slashes = []; this.tWave = now;
+    if (this.st.kind === "manual") return this.startManual(now);
     this.setState(S.AIM, now);
+  }
+  // ---- 3단계: 내가 퍼셉트론 (학습 한 단계를 몸으로 수행 → 규칙과 비교) ----
+  startManual(now) {
+    let w, tries = 0;
+    do {   // 정확도가 너무 높지 않은 무작위 시작 선
+      const ang = Math.random() * 2 * Math.PI;
+      w = [Math.cos(ang), Math.sin(ang), Math.random() * 0.6 - 0.3];
+    } while (++tries < 50 && (accuracy(w, this.fruits) > 0.75 || accuracy(w, this.fruits) < 0.3));
+    this.man = { w, round: 0, rows: [] };
+    this.nextManualRound(now);
+  }
+  nextManualRound(now) {
+    const m = this.man, wrong = this.fruits.filter(f => predict(m.w, f.x, f.y) !== f.label);
+    if (m.round >= MAN_ROUNDS || !wrong.length) return this.endStage(now);
+    m.round++; m.target = wrong[Math.floor(Math.random() * wrong.length)];
+    m.userW = null; m.ruleW = null; this.tWave = now;
+    this.setState(S.MAN_AIM, now);
+  }
+  judgeManual(userW, now) {
+    const m = this.man, f = m.target, x = [f.x, f.y, 1];
+    m.userW = userW;
+    m.delta = x.map(v => MAN_LR * f.label * v);
+    m.ruleW = m.w.map((v, d) => v + m.delta[d]);
+    m.accBefore = accuracy(m.w, this.fruits); m.accUser = accuracy(userW, this.fruits); m.accRule = accuracy(m.ruleW, this.fruits);
+    m.rows.push(Math.round(m.accUser * 100) + "%");
+    m.userFix = predict(userW, f.x, f.y) === f.label; m.ruleFix = predict(m.ruleW, f.x, f.y) === f.label;
+    this.accs.push(m.accUser); this.gain(Math.round(m.accUser * 100));
+    this.log("manual", m.accUser, userW, now - this.tWave, m.ruleW,
+      { note: `round=${m.round}; target=(${f.x.toFixed(2)},${f.y.toFixed(2)},${f.label}); before=${m.accBefore.toFixed(3)}; rule=${m.accRule.toFixed(3)}; user_fixed=${m.userFix}; rule_fixed=${m.ruleFix}` });
+    this.setState(S.MAN_JUDGE, now);
+  }
+  // ---- 조작 전 예측 (DP4-3) ----
+  askBeforeMachine() {
+    this.setState(S.PREDICT, now_());
+    const xor = this.st.kind === "xor";
+    const my = Math.round(this.userAcc * 100);
+    const opts = xor ? ["90% 이상", "70~90%", "70% 미만"] : ["나보다 높다", "나와 비슷하다", "나보다 낮다"];
+    const q = xor ? `퍼셉트론(직선 하나)은 이 과일 그릇을 몇 %까지 나눌 수 있을까요?  (내 정확도 ${my}%)`
+                  : `퍼셉트론이 학습을 마치면 정확도가 내 선(${my}%)과 비교해 어떨까요?`;
+    const controls = xor ? "" : `
+      <div class="row">학습률 lr <input type="range" name="lr" min="0" max="4" step="1" value="2" data-list="0.01,0.05,0.1,0.5,1"><b data-out="lr"></b></div>
+      <div class="row">시작 선 <select name="init"><option value="random">아무렇게나 그은 선</option>${this.userW ? '<option value="mine">내가 벤 선</option>' : ""}</select></div>`;
+    askChoice({ question: q, options: opts, controlsHtml: controls,
+      hint: xor ? "" : "학습률은 틀린 과일을 볼 때마다 선을 얼마나 크게 옮길지 정하는 값이에요." }).then(r => {
+      this.pred = r.choice;
+      if (r.extra.lr) this.lr = +r.extra.lr;
+      this.initFrom = r.extra.init || "random";
+      this.machine = new Perceptron(this.fruits, this.lr, this.initFrom === "mine" && this.userW ? this.userW : null);
+      this.machineAcc = 0;
+      this.log("prediction", this.userAcc, this.userW, null, null, { prediction: r.choice, note: `lr=${this.lr}; init=${this.initFrom}` });
+      this.setState(S.MACHINE, now_());
+    });
+  }
+  // ---- 단계 사이 성찰 (DP7-2) ----
+  reflect() {
+    this.setState(S.REFLECT, now_());
+    askReflection({ title: `${this.st.name}을 마치며`, prompts: REFLECT[this.stageIdx] }).then(r => {
+      this.log("reflection", 0, null, null, null, { note: r.answers.join(" | "), prediction: r.talked ? "짝 대화함" : "" });
+      this.nextStage(now_());
+    });
   }
   gain(x) { this.xp += x; this.stageXp += x; }
   badge(n) { if (!this.badges.includes(n)) { this.badges.push(n); this.newBadges.push(n); } }
   afterJudge(now) {
     const k = this.st.kind;
-    if (k === "light" || k === "xor") { this.machine = new Perceptron(this.fruits, this.lr); this.machineAcc = 0; this.setState(S.MACHINE, now); }
+    if (k === "light" || k === "xor") this.askBeforeMachine();
     else if (this.wave < this.st.waves) this.startWave(now);
     else this.endStage(now);
   }
@@ -387,6 +473,7 @@ class Game {
   canContinue(now) { return now - this.tState > 0.8; }
   onSlash(a, b, now) {
     if (this.state === S.AIM) this.judgeSingle(a, b, now);
+    else if (this.state === S.MAN_AIM) this.judgeManual(orient(lineFromPoints(toNorm(a), toNorm(b)), this.fruits)[0], now);
     else if (this.state === S.AIM2) { this.slashes.push([a, b]); if (this.slashes.length >= 2) this.judgeDouble(now); }
     else if (this.canContinue(now)) this.advance(now);
   }
@@ -398,11 +485,12 @@ class Game {
       case S.COMPARE: this.endStage(now); break;
       case S.UNLOCK: this.slashes = []; this.tWave = now; this.setState(S.AIM2, now); break;
       case S.JUDGE2: this.endStage(now); break;
-      case S.STAGE_END: this.nextStage(now); break;
+      case S.MAN_JUDGE: this.man.w = this.man.userW; this.nextManualRound(now); break;
+      case S.STAGE_END: this.reflect(); break;
     }
   }
   onKey(key, now) {
-    if (key === " ") { if (this.state !== S.AIM && this.state !== S.AIM2 && this.state !== S.FINAL) this.advance(now); }
+    if (key === " ") { if (!AIMING.has(this.state) && this.state !== S.FINAL) this.advance(now); }
     else if (key === "r" || key === "R") {
       if (this.state === S.FINAL) { this.xp = 0; this.badges = []; this.stageIdx = 0; }
       this.startStage(now);
@@ -431,6 +519,8 @@ class Game {
     if (this.state === S.AIM) {
       this.userW = null; this.userAcc = 0; this.accs.push(0);
       this.log("timeout", 0, null, WAVE_TIME); this.setState(S.JUDGE, now);
+    } else if (this.state === S.MAN_AIM) {
+      this.judgeManual(this.man.w, now);   // 시간 안에 베지 않으면 선을 그대로 둔 것으로 처리
     } else if (this.state === S.AIM2) {
       if (this.slashes.length === 1) { this.slashes.push(this.slashes[0]); this.judgeDouble(now); }
       else { this.dAcc = 0; this.wD1 = this.wD2 = null; this.dMap = new Map(); this.log("timeout2", 0, null, WAVE2_TIME); this.setState(S.JUDGE2, now); }
@@ -440,6 +530,8 @@ class Game {
     if (this.state === S.AIM || this.state === S.AIM2) {
       for (const f of this.fruits) f.move(dt);
       if (now - this.tWave > (this.state === S.AIM ? WAVE_TIME : WAVE2_TIME)) this.timeout(now);
+    } else if (this.state === S.MAN_AIM) {
+      if (now - this.tWave > MAN_TIME) this.timeout(now);
     } else if (this.state === S.JUDGE && now - this.tState > 3.5) this.afterJudge(now);
     else if (this.state === S.MACHINE) {
       const m = this.machine;
@@ -454,18 +546,21 @@ class Game {
   }
   finishMachine(now) {
     const m = this.machine;
-    this.log("machine", m.bestAcc, m.bestW, null);
+    this.log("machine", m.bestAcc, m.bestW, null, null, { note: `lr=${this.lr}; init=${this.initFrom}; steps=${m.steps}; updates=${m.updates}` });
     if (this.st.kind === "light") {
       if (this.userAcc >= m.bestAcc - 1e-9) { this.gain(150); this.badge("기계를 이긴 자"); }
+      const d = m.bestAcc - this.userAcc;
+      this.actual = d > 0.025 ? "나보다 높다" : d < -0.025 ? "나보다 낮다" : "나와 비슷하다";
       this.setState(S.COMPARE, now);
     } else this.setState(S.UNLOCK, now);
   }
-  log(mode, acc, w, t, w2 = null) {
+  log(mode, acc, w, t, w2 = null, extra = {}) {
     const row = {
       time: new Date().toLocaleString("sv-SE"), student_id: this.studentId || "", name: this.studentName || "", condition: this.condition,
       stage: this.st.name, wave: this.wave, mode, accuracy: +acc.toFixed(3), n_fruits: this.fruits.length,
       line: w ? fmtW(w) : "", line2: w2 ? fmtW(w2) : "",
       slash_time_s: t == null ? null : +t.toFixed(2), learning_rate: mode === "machine" ? this.lr : null,
+      prediction: extra.prediction ?? "", note: extra.note ?? "",
     };
     this.logs.push(row);
     sendToSheet({ kind: "log", game: GAME_ID, row: { ...row, nickname: this.nickname || "", room: this.room || "" } });
@@ -526,19 +621,26 @@ function drawHud(g, now) {
   text(st.name, 45, 50, { size: 30, bold: true, align: "left", color: st.kind === "xor" ? C.ORANGE : C.GOLD });
   text(st.title, 45, 90, { size: 21, align: "left" });
   const cx = W / 2;
-  if (g.state === S.AIM || g.state === S.AIM2) {
-    const lim = g.state === S.AIM ? WAVE_TIME : WAVE2_TIME, rem = Math.max(0, lim - (now - g.tWave));
-    text(`웨이브 ${g.wave}/${st.waves}   ${rem.toFixed(1)}초`, cx, 40, { size: 22 });
+  if (AIMING.has(g.state)) {
+    const lim = g.state === S.AIM ? WAVE_TIME : g.state === S.AIM2 ? WAVE2_TIME : MAN_TIME, rem = Math.max(0, lim - (now - g.tWave));
+    text(g.state === S.MAN_AIM ? `라운드 ${g.man.round}/${MAN_ROUNDS}   ${rem.toFixed(1)}초` : `웨이브 ${g.wave}/${st.waves}   ${rem.toFixed(1)}초`, cx, 40, { size: 22 });
     const bx1 = cx - 230, bx2 = cx + 230;
     panel(bx1, 66, bx2, 80, { fill: "#dcdfe8", r: 7, stroke: null });
     panel(bx1, 66, bx1 + Math.max(14, (bx2 - bx1) * rem / lim), 80, { fill: rem < 4 ? C.ORANGE : C.CYAN, r: 7, stroke: null });
-    const msg = g.state === S.AIM ? "엄지·검지를 붙인 채 끌었다 떼서 한 번에 갈라 보세요!" : `두 번 베기:  ${2 - g.slashes.length}번 더 베세요`;
+    const msg = g.state === S.AIM ? "엄지·검지를 붙인 채 끌었다 떼서 한 번에 갈라 보세요!"
+      : g.state === S.MAN_AIM ? "보라 원 과일이 제 편에 오도록 선을 다시 베어 옮겨 보세요"
+      : `두 번 베기:  ${2 - g.slashes.length}번 더 베세요`;
     text(msg, cx, 102, { size: 17, color: C.GRAY });
-  } else text(`웨이브 ${Math.max(g.wave, 1)}/${st.waves}`, cx, 50, { size: 22 });
-  text(`XP ${g.xp}`, W - 300, 50, { size: 30, bold: true, align: "left", color: C.GOLD });
-  text(`${rankOf(g.xp)}   배지 ${g.badges.length}개`, W - 300, 82, { size: 17, align: "left", color: C.GRAY });
-  drawFruit([W - 290, 106], 1, 7); text("사과", W - 278, 106, { size: 14, align: "left", color: C.GRAY, shadow: false });
-  drawFruit([W - 215, 106], -1, 7); text("블루베리", W - 203, 106, { size: 14, align: "left", color: C.GRAY, shadow: false });
+  } else text(st.kind === "manual" && g.man ? `라운드 ${g.man.round}/${MAN_ROUNDS}` : `웨이브 ${Math.max(g.wave, 1)}/${st.waves}`, cx, 50, { size: 22 });
+  if (GAMIFY) {
+    text(`XP ${g.xp}`, W - 300, 50, { size: 30, bold: true, align: "left", color: C.GOLD });
+    text(`${rankOf(g.xp)}   배지 ${g.badges.length}개`, W - 300, 82, { size: 17, align: "left", color: C.GRAY });
+    drawFruit([W - 290, 106], 1, 7); text("사과", W - 278, 106, { size: 14, align: "left", color: C.GRAY, shadow: false });
+    drawFruit([W - 215, 106], -1, 7); text("블루베리", W - 203, 106, { size: 14, align: "left", color: C.GRAY, shadow: false });
+  } else {   // 클래스별 데이터 수 (DP2-3)
+    const na = g.fruits.filter(f => f.label > 0).length;
+    drawClassBars(ctx, W - 300, 30, 250, [{ label: "🍎 사과", n: na, color: C.APPLE }, { label: "🫐 블루베리", n: g.fruits.length - na, color: C.BERRY }]);
+  }
   text(g.condition === "hand" ? "입력: 손(웹캠)" : "입력: 마우스·터치", W - 70, 106, { size: 13, color: "#888", shadow: false });
 }
 function drawCard(title, lines, color = C.GOLD, foot = "집게(엄지+검지) 한 번 / 클릭 / SPACE → 계속", yTop = 170, yBot = H - 60) {
@@ -562,6 +664,41 @@ function drawNN(cx, cy) {
   text("은닉층", cx, cy - 110, { size: 16, color: C.GRAY, shadow: false });
   text("출력층", cx + 220, cy - 55, { size: 16, color: C.GRAY, shadow: false });
 }
+// 과정 수준 피드백 (DP6-2, DP6-3): 점수 대신 '왜'와 '다음에 할 일'
+function judgeFeedback(g, w) {
+  const wrong = g.fruits.filter(f => predict(w, f.x, f.y) !== f.label);
+  if (!wrong.length) return "모든 과일이 제 편에 있어요. 두 무리 사이의 빈 곳을 지나가는 선이에요.";
+  const near = wrong.filter(f => Math.abs(w[0] * f.x + w[1] * f.y + w[2]) / (Math.hypot(w[0], w[1]) || 1) < 0.12).length;
+  const tip = g.st.kind === "noisy" ? "뒤섞인 데이터라 어떤 직선도 모두 맞히긴 어려워요. 틀린 수가 가장 적은 선을 찾아보세요."
+    : near >= wrong.length / 2 ? "틀린 과일이 대부분 선 가까이에 있어요. 선을 조금만 평행하게 옮겨 보세요."
+    : "선에서 먼 과일도 틀렸어요. 선의 기울기를 바꿔 보세요.";
+  return `X 표시: 선 반대편에 있는 과일 ${wrong.length}개.  ${tip}`;
+}
+function renderManual(g, now) {
+  const m = g.man, [x1, y1, x2, y2] = FIELD, f = m.target, tp = toPx(f.x, f.y);
+  const judged = g.state === S.MAN_JUDGE;
+  shadeRegions((X, Y) => side(judged ? m.userW : m.w, X, Y));
+  drawFruits(g, judged ? (q => predict(m.userW, q.x, q.y) !== q.label) : (q => predict(m.w, q.x, q.y) !== q.label));
+  if (!judged) {
+    drawLine(m.w, "#5a6478", 4, "지금 선", 0.2);
+  } else {
+    drawLine(m.w, "#9aa0ad", 2, null);
+    drawLine(m.ruleW, C.GOLD, 4, `규칙 ${Math.round(m.accRule * 100)}%`, 0.78);
+    drawLine(m.userW, C.CYAN, 5, `내 선 ${Math.round(m.accUser * 100)}%`, 0.28);
+  }
+  circle(tp[0], tp[1], 30, null, C.PURPLE, 5);
+  text(f.label > 0 ? "사과 (y = +1)" : "블루베리 (y = −1)", tp[0], tp[1] + 46, { size: 16, bold: true, color: C.PURPLE });
+  const px = x1 + 20, py = y1 + 15;
+  panel(px, py, px + 640, py + (judged ? 170 : 92), { fill: "rgba(255,255,255,0.86)", r: 14, stroke: C.PURPLE });
+  text(`지금 선:  ${fmtParts(m.w)}     정확도 ${Math.round(accuracy(m.w, g.fruits) * 100)}%`, px + 18, py + 28, { size: 17, align: "left" });
+  text(`보라 원 과일 x = (${fmtNum(f.x)}, ${fmtNum(f.y)}, 1),  y = ${f.label > 0 ? "+1" : "−1"}  →  지금 선은 이 과일을 틀렸어요`, px + 18, py + 60, { size: 16, align: "left", color: C.PURPLE });
+  if (judged) {
+    text(`규칙  w ← w + lr·y·x  (lr = ${MAN_LR})   →   Δw = (${m.delta.map(fmtNum).join(", ")})`, px + 18, py + 92, { size: 16, align: "left", color: C.GOLD });
+    text(`보라 원 과일:  내 선 ${m.userFix ? "제 편 ✓" : "아직 반대편 ✗"}     규칙 ${m.ruleFix ? "제 편 ✓" : "아직 반대편 ✗ (한 번에 다 못 고칠 수도 있어요)"}`, px + 18, py + 122, { size: 16, align: "left" });
+    text(`전체 정확도:  처음 ${Math.round(m.accBefore * 100)}%  →  내 선 ${Math.round(m.accUser * 100)}%,  규칙 ${Math.round(m.accRule * 100)}%`, px + 18, py + 150, { size: 16, align: "left" });
+    text("회색 = 처음 선,  하늘색 = 내가 옮긴 선,  노랑 = 규칙이 옮긴 선    ·    집게 / 클릭 / SPACE → 다음 라운드 (내 선에서 이어서)", W / 2, y2 - 26, { size: 16, color: C.CYAN });
+  }
+}
 function render(g, now) {
   const [x1, y1, x2, y2] = FIELD, s = g.state;
   panel(x1, y1, x2, y2, { fill: "rgba(255,255,255,0.6)", r: 18, stroke: "rgba(0,0,0,0.12)" });
@@ -576,10 +713,9 @@ function render(g, now) {
       drawFruits(g, f => predict(uw, f.x, f.y) !== f.label);
       drawLine(uw, C.CYAN, 5);
       const col = g.userAcc >= 0.9 ? C.GREEN : g.userAcc >= 0.7 ? C.ORANGE : C.RED;
-      text(`${Math.round(g.userAcc * 100)}%`, W / 2, y1 + 60, { size: 70, bold: true, color: col });
-      text(`내 선:  ${fmtW(uw)}`, W / 2, y1 + 115, { size: 22 });
-      const wrong = g.fruits.filter(f => predict(uw, f.x, f.y) !== f.label).length;
-      text(`반대편에 있는 과일 ${wrong}개  (X 표시)`, W / 2, y2 - 30, { size: 20, color: C.GRAY });
+      text(`정확도 ${Math.round(g.userAcc * 100)}%`, W / 2, y1 + 60, { size: 60, bold: true, color: col });
+      if (g.stageIdx >= 1) text(`내 선:  ${fmtW(uw)}      (${fmtParts(uw)})`, W / 2, y1 + 115, { size: 20 });   // 단계적 공개: 2단계부터 수치
+      text(judgeFeedback(g, uw), W / 2, y2 - 30, { size: 19, color: C.GRAY });
     } else { drawFruits(g); text("시간 초과!  0%", W / 2, y1 + 60, { size: 56, bold: true, color: C.RED }); }
   } else if (s === S.MACHINE) {
     const m = g.machine, mw = m.w;
@@ -589,21 +725,32 @@ function render(g, now) {
     drawLine(mw, C.GOLD, 5);
     if (m.cur !== null) { const f = g.fruits[m.cur]; const p = toPx(f.x, f.y); circle(p[0], p[1], 28, null, m.updated ? C.RED : C.GREEN, 4); }
     panel(x1 + 20, y1 + 15, x1 + 600, y1 + 165, { fill: "rgba(255,255,255,0.95)", r: 14, stroke: C.GOLD });
-    text("컴퓨터가 학습 중 (퍼셉트론)", x1 + 40, y1 + 44, { size: 22, bold: true, align: "left", color: C.GOLD });
+    text(`퍼셉트론이 학습 중   (시작 선: ${g.initFrom === "mine" ? "내가 벤 선" : "무작위"})`, x1 + 40, y1 + 44, { size: 21, bold: true, align: "left", color: C.GOLD });
     text(`반복 ${m.epoch}회차   살펴본 수 ${m.steps}   고친 수 ${m.updates}   정확도 ${Math.round(m.acc * 100)}%`, x1 + 40, y1 + 78, { size: 18, align: "left" });
-    text(`선: ${fmtW(mw)}`, x1 + 40, y1 + 108, { size: 18, align: "left" });
+    text(`선: ${fmtParts(mw)}`, x1 + 40, y1 + 108, { size: 18, align: "left" });
     text(`틀리면:  w ← w + lr × y × x     (학습률 lr = ${g.lr})`, x1 + 40, y1 + 140, { size: 17, align: "left", color: m.updated ? C.RED : C.GRAY });
     if (m.done) text(m.bestAcc >= 0.999 ? "학습 완료!" : "계속 흔들리기만 해요… 더 나아지지 않아요!", W / 2, y2 - 30, { size: 24, bold: true, color: C.GOLD });
     else text("빨간 원 = 틀린 과일 → 선이 움직여요.    SPACE: 건너뛰기", W / 2, y2 - 30, { size: 18, color: C.GRAY });
   } else if (s === S.COMPARE) {
     const m = g.machine;
-    drawFruits(g);
     if (g.userW) drawLine(g.userW, C.CYAN, 4, `나 ${Math.round(g.userAcc * 100)}%`, 0.25);
-    drawLine(m.bestW, C.GOLD, 4, `컴퓨터 ${Math.round(m.bestAcc * 100)}%`, 0.75);
-    const win = g.userAcc >= m.bestAcc - 1e-9;
-    text(win ? "내가 이겼다!" : "컴퓨터 승리!", W / 2, y1 + 55, { size: 50, bold: true, color: win ? C.CYAN : C.GOLD });
-    text(`나: 한 번에 베기     컴퓨터: ${m.steps}번 살펴보고 ${m.updates}번 고침`, W / 2, y1 + 105, { size: 21 });
+    drawLine(m.bestW, C.GOLD, 4, `퍼셉트론 ${Math.round(m.bestAcc * 100)}%`, 0.75);
+    drawFruits(g, f => predict(m.bestW, f.x, f.y) !== f.label);
+    if (GAMIFY) { const win = g.userAcc >= m.bestAcc - 1e-9;
+      text(win ? "내가 이겼다!" : "컴퓨터 승리!", W / 2, y1 + 55, { size: 50, bold: true, color: win ? C.CYAN : C.GOLD }); }
+    else {
+      panel(W / 2 - 360, y1 + 14, W / 2 + 360, y1 + 130, { fill: "rgba(255,255,255,0.95)", r: 14, stroke: C.PURPLE });
+      text(`내 예측: 퍼셉트론이 "${g.pred}"  →  실제: "${g.actual}"`, W / 2, y1 + 42, { size: 21, bold: true, color: g.pred === g.actual ? C.GREEN : C.ORANGE });
+      text(`나 ${fmtParts(g.userW || [0, 1, 0])}`, W / 2, y1 + 74, { size: 16, color: C.CYAN });
+      text(`퍼셉트론 ${fmtParts(m.bestW)}`, W / 2, y1 + 100, { size: 16, color: C.GOLD });
+    }
+    text(`나: 한 번에 베기     퍼셉트론: ${m.steps}번 살펴보고 ${m.updates}번 고침 (lr = ${g.lr})   ·   X = 퍼셉트론이 틀린 과일`, W / 2, y2 - 62, { size: 18 });
     text("집게(엄지+검지) 한 번 / 클릭 / SPACE → 계속", W / 2, y2 - 30, { size: 19, color: C.CYAN });
+  } else if (s === S.MAN_AIM || s === S.MAN_JUDGE) {
+    renderManual(g, now);
+  } else if (s === S.PREDICT || s === S.REFLECT) {
+    drawFruits(g);
+    if (g.userW) drawLine(g.userW, C.CYAN, 4);
   } else if (s === S.UNLOCK) {
     drawFruits(g);
     const m = g.machine;
@@ -630,19 +777,21 @@ function render(g, now) {
 
   if (s === S.INTRO) {
     const st = g.st;
-    drawCard(`${st.name}:  ${st.title}`, INTRO[st.kind], st.kind === "xor" ? C.ORANGE : C.GOLD, undefined, 170, H - 160);
+    drawCard(`${st.name}:  ${st.title}`, INTRO[st.kind], st.kind === "xor" ? C.ORANGE : C.GOLD, undefined, 170, H - 120);
   } else if (s === S.STAGE_END) {
     const st = g.st, avg = g.accs.reduce((a, b) => a + b, 0) / Math.max(1, g.accs.length);
     const lines = [[`내 정확도: ${g.accs.map(a => Math.round(a * 100) + "%").join("  ")}     (평균 ${Math.round(avg * 100)}%)`, C.TEXT]];
     if (st.kind === "light" && g.machine) lines.push([`컴퓨터(퍼셉트론) 최고: ${Math.round(g.machine.bestAcc * 100)}%`, C.TEXT]);
     if (st.kind === "xor") lines.push([`두 번 베기: ${Math.round(g.dAcc * 100)}%`, C.TEXT]);
-    lines.push([`+${g.stageXp} XP    (누적 ${g.xp} / ${rankOf(g.xp)})`, C.GOLD], ["", C.TEXT]);
+    if (st.kind === "manual" && g.man) lines.push([`라운드마다 내 선 정확도: ${g.man.rows.join("  ")}`, C.TEXT]);
+    if (GAMIFY) lines.push([`+${g.stageXp} XP    (누적 ${g.xp} / ${rankOf(g.xp)})`, C.GOLD]);
+    lines.push(["", C.TEXT]);
     for (const t of INSIGHT[g.stageIdx]) lines.push([t, C.CYAN]);
-    if (g.newBadges.length) lines.push(["새 배지:  " + g.newBadges.join("  /  "), C.GOLD]);
-    drawCard(`${st.name} 완료!`, lines, C.GOLD, "집게 한 번 / 클릭 / SPACE: 다음 단계      R: 이 단계 다시");
+    if (GAMIFY && g.newBadges.length) lines.push(["새 배지:  " + g.newBadges.join("  /  "), C.GOLD]);
+    drawCard(`${st.name} 완료!`, lines, C.GOLD, "집게 한 번 / 클릭 / SPACE: 성찰하고 다음 단계로      R: 이 단계 다시");
   } else if (s === S.FINAL) {
     drawCard("모든 단계 완료!", [
-      [`XP ${g.xp}  /  ${rankOf(g.xp)}     배지: ${g.badges.join(", ") || "-"}`, C.GOLD],
+      GAMIFY ? [`XP ${g.xp}  /  ${rankOf(g.xp)}     배지: ${g.badges.join(", ") || "-"}`, C.GOLD] : ["내가 그은 선 = 결정 경계 = w1·x + w2·y + b = 0,  틀린 과일을 보고 고치는 것 = 학습", C.TEXT],
       ["오늘 내가 발견한 것", C.TEXT]], C.GOLD, "R: 처음부터 다시      'CSV 저장' 버튼으로 기록 내려받기", 150, H - 30);
     drawNN(W / 2, 465);
     text("선 1개 = 뉴런 1개(퍼셉트론).   뉴런을 층으로 쌓으면 = 신경망", W / 2, 600, { size: 21, color: C.CYAN });
@@ -677,7 +826,7 @@ canvas.addEventListener("pointerup", e => {
   ptr.path = [];
 });
 window.addEventListener("keydown", e => {
-  if (!game) return;
+  if (!game || overlayOpen()) return;
   if (e.key === " ") e.preventDefault();
   game.onKey(e.key, performance.now() / 1000);
 });
@@ -694,9 +843,9 @@ function loop() {
       lastVideoTime = video.currentTime;
       const res = landmarker.detectForVideo(video, performance.now());
       hand = res.landmarks && res.landmarks.length ? res.landmarks[0].map(l => [(1 - l.x) * W, l.y * H]) : null;
-      if (hand && game) {
+      if (hand && game && !overlayOpen()) {
         const r = pinch.update(hand);
-        if (r === "click") { if (game.state !== S.AIM && game.state !== S.AIM2 && game.canContinue(now)) game.advance(now); }
+        if (r === "click") { if (!AIMING.has(game.state) && game.canContinue(now)) game.advance(now); }
         else if (r) game.onSlash(r[0], r[1], now);
       } else pinch.reset();
     }
@@ -708,14 +857,21 @@ function loop() {
   if (game) {
     if (ptr.pending) {
       const pd = ptr.pending; ptr.pending = null;
-      if (pd === "click") { if (game.state !== S.AIM && game.state !== S.AIM2 && game.canContinue(now)) game.advance(now); }
+      if (overlayOpen()) {}
+      else if (pd === "click") { if (!AIMING.has(game.state) && game.canContinue(now)) game.advance(now); }
       else game.onSlash(pd[0], pd[1], now);
     }
     game.update(dt, now);
     render(game, now);
     if (hand) {
       drawHand(hand);
+      drawLandmarks(ctx, hand, [4, 8]);
       const cp = [(hand[4][0] + hand[8][0]) / 2, (hand[4][1] + hand[8][1]) / 2];
+      if (!overlayOpen()) {   // 신체 → 수치 (DP2-1): 집게 중점이 특징 공간의 (x, y)가 됨
+        const q = toNorm(cp), ln = [`손(4·8번 점 중점) → (x, y) = (${fmtNum(q[0])}, ${fmtNum(q[1])})`];
+        if (pinch.on) { const s0 = toNorm(pinch.start); ln.push(`시작점 (${fmtNum(s0[0])}, ${fmtNum(s0[1])}) → 두 점이 경계를 정해요`); }
+        drawReadout(ctx, cp, ln);
+      }
       if (pinch.on) {
         ctx.setLineDash([12, 8]); seg(pinch.start, pinch.last, C.PURPLE, 4); ctx.setLineDash([]);
         circle(pinch.start[0], pinch.start[1], 7, C.PURPLE);
@@ -783,7 +939,9 @@ try { const s = JSON.parse(localStorage.getItem("mtl_info") || "{}");
   if (s.studentName) document.getElementById("name").value = s.studentName;
   if (s.nickname) document.getElementById("nick").value = s.nickname;
   if (s.room) document.getElementById("room").value = s.room; } catch {}
-setupLeaderboard(GAME_ID, () => ({ room: game ? game.room : document.getElementById("room").value.trim(),
+hideGameFields();
+addDataNotice("손 특징점 21개의 (x, y) 좌표만 사용해요. 베기에는 엄지 끝(4번)과 검지 끝(8번)의 중점을 써요.");
+if (GAMIFY) setupLeaderboard(GAME_ID, () => ({ room: game ? game.room : document.getElementById("room").value.trim(),
                                    nickname: game ? game.nickname : "" }));
 requestAnimationFrame(loop);
 </script>
