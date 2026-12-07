@@ -64,7 +64,7 @@
       <option value="mouse">마우스·터치 — 마우스 위치 = 새 데이터, 숫자 키 1~5 = k</option>
     </select>
     <button id="go">시작하기</button>
-    <a href="../" style="display:block;margin-top:12px;color:#7a4fd6;font-size:14px;text-decoration:none">🏠 게임 목록으로</a>
+    <a href="../" style="display:block;margin-top:12px;color:#7a4fd6;font-size:14px;text-decoration:none">🏠 학습 활동 목록으로</a>
     <p id="status"></p>
     <p class="tip">웹캠 모드는 카메라 권한을 허용해야 해요.<br>영상은 이 컴퓨터 안에서만 처리되고 어디에도 전송되지 않아요.</p>
   </div>
@@ -73,6 +73,7 @@
 
 <script type="module">
 import { sendToSheet, setupLeaderboard } from "../common/sheet.js?v=3";
+import { GAMIFY, askChoice, askReflection, drawClassBars, drawLandmarks, drawReadout, addDataNotice, hideGameFields, overlayOpen } from "../common/learn.js?v=1";
 const GAME_ID = "knn";
 // =====================================================================
 // 설정
@@ -84,10 +85,15 @@ const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmark
 const W = 1280, H = 720;
 const FIELD = [60, 140, W - 60, H - 40];
 const STAGES = [
-  { name: "1단계", title: "이웃에게 물어봐", kind: "ask" },
-  { name: "2단계", title: "결정 지도 그리기", kind: "paint" },
-  { name: "보스", title: "최고의 k를 찾아라", kind: "tune" },
+  { name: "1단계", title: "가장 가까운 이웃", kind: "ask1" },
+  { name: "2단계", title: "이웃 k명의 투표", kind: "ask" },
+  { name: "3단계", title: "결정 지도 그리기", kind: "paint" },
+  { name: "4단계", title: "가장 좋은 k 찾기", kind: "tune" },
+  { name: "5단계", title: "데이터를 바꾸면?", kind: "data" },
 ];
+const CHOOSE_DWELL = 0.7;   // 1단계: 내 판단 말풍선 위에 머무는 시간
+const TOOL_DWELL = 0.6;     // 5단계: 도구 버튼 위에 머무는 시간(손)
+const UNIT = 100;           // 화면 100px = 특징 공간 1칸 (좌표·거리 표시용)
 const DWELL = 1.0;          // 1단계: '?' 위에 손을 이 시간 동안 머무르면 질문
 const SUBMIT_HOLD = 2.0;    // 보스: 같은 k를 이 시간 동안 유지하면 제출(손 모드)
 const BRUSH = 70;           // 2단계: 칠하는 붓 반지름(px)
@@ -102,6 +108,10 @@ const C = { WHITE: "#ffffff", TEXT: "#26262e", GRAY: "#6b6b78", CYAN: "#0b8fcf",
 const FONT = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif';
 
 const INTRO = {
+  ask1: [["새로운 과일이 '?'로 나타났어요. 사과일까, 블루베리일까?", C.TEXT],
+         ["손바닥을 '?' 위에 1초 멈추면 🍎 / 🫐 말풍선이 나와요.", C.TEXT],
+         ["먼저 내가 판단해서 말풍선 위로 손을 옮기세요. 그다음 AI의 판단을 보여 줘요.", C.GOLD],
+         ["AI는 '?'에서 가장 가까운 과일 하나를 보고 정해요.", C.TEXT]],
   ask: [["새로운 과일이 '?'로 나타났어요. 사과일까, 블루베리일까?", C.TEXT],
         ["손바닥을 '?' 위로 가져가 1초 멈추면, 가까운 이웃 k개가 투표해요.", C.TEXT],
         ["펼친 손가락 수 = k  (마우스: 숫자 키 1~5)", C.GOLD],
@@ -109,17 +119,32 @@ const INTRO = {
   paint: [["손을 움직여 판 전체를 칠하면, AI가 어떻게 판단하는지 '지도'가 드러나요.", C.TEXT],
           ["먼저 손가락 1개(k=1)로, 다음엔 손가락 5개(k=5)로 칠해요.", C.GOLD],
           ["두 지도는 어떻게 다를까요?", C.TEXT]],
+  data: [["이번엔 내가 학습 데이터를 바꿔요. 오른쪽 도구에서 🍎 추가 / 🫐 추가 / 🗑 지우기를 고르고", C.TEXT],
+         ["판 위에서 집게(엄지+검지)를 붙였다 떼면 그 자리에 적용돼요. (마우스: 클릭)", C.TEXT],
+         ["한 과일의 데이터를 많이 지워 보고, 과일별 시험 정확도가 어떻게 바뀌는지 보세요.", C.GOLD],
+         ["다 했으면 '✓ 다 했어요'를 고르세요.", C.TEXT]],
   tune: [["판 위에 보이지 않는 '시험용 과일'이 숨어 있어요.", C.TEXT],
          ["k를 골라 제출하면 시험 과일을 얼마나 맞히는지 알려 줘요. 기회는 3번!", C.TEXT],
          ["손: 손가락 수를 2초 유지하면 제출   /   마우스: 숫자 키로 고르고 클릭", C.GOLD],
          ["가장 정확한 k를 찾아보세요.", C.TEXT]],
 };
 const INSIGHT = [
+  ["가장 가까운 과일 하나를 따라 하는 방법 = 1-최근접 이웃(1-NN)", "Q. 나도 '가까운 것끼리 같은 편'이라고 판단했나요?"],
   ["k-최근접 이웃(k-NN): 가장 가까운 k개 이웃의 다수결로 정해요.", "Q. 같은 자리인데 k를 바꾸면 왜 답이 달라질까요?"],
   ["k=1은 이웃 한 명만 믿어서 지도가 들쭉날쭉해요. 엉뚱한 과일 하나에도 '섬'이 생겨요 (과적합).",
    "Q. 그렇다면 k는 클수록 좋을까요? 아주 크면 어떻게 될까요?"],
   ["k처럼 사람이 미리 정하는 값을 '하이퍼파라미터'라고 해요.", "숨겨 둔 시험 데이터로 확인해야 AI의 진짜 실력을 알 수 있어요."],
+  ["데이터가 적은 쪽은 이웃 투표에서 밀려 더 자주 틀려요 = 데이터 불균형에서 생기는 편향", "Q. 공정한 AI를 만들려면 데이터를 어떻게 모아야 할까요?"],
 ];
+// 단계 사이 성찰 질문 (DP7-2)
+const REFLECT = [
+  ["내 판단과 AI(가장 가까운 이웃 1개)의 판단이 달랐던 곳이 있었나요? 왜 달랐을까요?"],
+  ["같은 자리인데 k를 바꾸면 왜 답이 달라질까요?"],
+  ["k=1 지도와 k=5 지도는 어떻게 달랐나요? 내 예측과 같았나요?"],
+  ["내가 예측한 k와 실제로 가장 좋은 k가 같았나요?", "왜 학습 데이터가 아니라 숨겨 둔 시험 데이터로 확인해야 할까요?"],
+  ["한 과일의 데이터를 줄였을 때 어느 과일을 더 많이 틀렸나요?", "실제 AI에서 어떤 사람들의 데이터가 적으면 어떤 일이 생길까요?"],
+];
+const TOOLS = [["apple", "🍎 사과 추가"], ["berry", "🫐 블루베리 추가"], ["erase", "🗑 지우기"], ["done", "✓ 다 했어요"]];
 
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d");
@@ -167,6 +192,11 @@ const toPx = (x, y) => [FIELD[0] + (x + 1) / 2 * (FIELD[2] - FIELD[0]), FIELD[1]
 const inField = p => p && p[0] >= FIELD[0] && p[0] <= FIELD[2] && p[1] >= FIELD[1] && p[1] <= FIELD[3];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+// 화면 위치 → 특징 공간 좌표 (왼쪽 아래가 원점, 100px = 1)
+const feat = p => [(p[0] - FIELD[0]) / UNIT, (FIELD[3] - p[1]) / UNIT];
+const f2 = v => v.toFixed(2);
+const toolRect = i => [FIELD[2] - 200, FIELD[1] + 16 + i * 62, FIELD[2] - 16, FIELD[1] + 66 + i * 62];
+const inRect = (p, r) => p && p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3];
 
 // =====================================================================
 // 데이터 / k-NN
@@ -198,6 +228,11 @@ function computeMap(k, train) {
   return m;
 }
 const testAccuracy = (k, train, test) => test.filter(t => knn(t.p, k, train).label === t.label).length / test.length;
+function classAccuracy(k, train, test) {   // 과일별 시험 정확도 (불균형 탐구용)
+  const r = {}; for (const lab of [1, -1]) { const ts = test.filter(t => t.label === lab);
+    r[lab] = ts.length ? ts.filter(t => knn(t.p, k, train).label === lab).length / ts.length : 0; }
+  return r;
+}
 
 // =====================================================================
 // 손: 손가락 수(=k), 손바닥 위치(=데이터), 집게(=계속)
@@ -233,7 +268,9 @@ class Pinch {              // 엄지+검지 붙였다 떼기 = '계속'
 // =====================================================================
 // 게임
 // =====================================================================
-const S = { INTRO: 1, ASK: 2, PAINT1: 3, PAINT5: 4, COMPARE: 5, TUNE: 6, TUNE_RES: 7, STAGE_END: 8, FINAL: 9 };
+const S = { INTRO: 1, ASK: 2, PAINT1: 3, PAINT5: 4, COMPARE: 5, TUNE: 6, TUNE_RES: 7, STAGE_END: 8, FINAL: 9,
+            PREDICT: 10, REFLECT: 11, DATA: 12 };
+const now_ = () => performance.now() / 1000;
 const rankOf = xp => { let n = RANKS[0][1]; for (const [need, nm] of RANKS) if (xp >= need) n = nm; return n; };
 
 class Game {
@@ -245,7 +282,7 @@ class Game {
   get st() { return STAGES[this.stageIdx]; }
   setState(s, now) {
     this.state = s; this.tState = now;
-    if (s === S.STAGE_END || s === S.FINAL)   // 단계가 끝날 때마다 순위표용 누적 XP 전송
+    if (GAMIFY && (s === S.STAGE_END || s === S.FINAL))   // (?game 모드) 순위표용 누적 XP 전송
       sendToSheet({ kind: "score", game: GAME_ID, room: this.room || "", nickname: this.nickname || this.player,
                     player: this.player, student_id: this.studentId || "", name: this.studentName || "",
                     condition: this.condition, stage: this.st.name, xp: this.xp });
@@ -253,11 +290,13 @@ class Game {
   gain(x) { this.xp += x; this.stageXp += x; }
   badge(n) { if (!this.badges.includes(n)) { this.badges.push(n); this.newBadges.push(n); } }
   startStage(now) {
-    this.stageXp = 0; this.newBadges = []; this.mapCache = {};
+    this.stageXp = 0; this.newBadges = []; this.mapCache = {}; this.pred = null; this.askDoneAt = null;
     const kind = this.st.kind;
     this.theta = Math.random() * 2 * Math.PI;
-    this.train = genPoints(kind === "ask" ? 30 : 40, kind === "ask" ? 0.04 : 0.08, this.theta);
-    if (kind === "ask") this.makeTargets();
+    const ask = kind === "ask" || kind === "ask1";
+    this.train = genPoints(ask ? 30 : 40, ask ? 0.04 : kind === "data" ? 0.03 : 0.08, this.theta);
+    if (ask) this.makeTargets();
+    if (kind === "data") { this.test = genPoints(40, 0, this.theta); this.tool = "erase"; this.toolHover = [0, 0, 0, 0]; this.edits = 0; }
     if (kind === "paint") { this.painted = new Int8Array(GW * GH); this.paintMaps = {}; }
     if (kind === "tune") {
       this.test = genPoints(36, 0.08, this.theta);   // 시험 데이터: 훈련 데이터와 같은 분포에서 새로 뽑음
@@ -279,23 +318,60 @@ class Game {
     const pick = [];
     if (flip.length) pick.push(flip[0]);
     for (const c of [...plain, ...flip.slice(1)]) { if (pick.length >= 3) break; if (pick.every(q => dist(q.p, c.p) > 220)) pick.push(c); }
-    this.targets = pick.map(c => ({ p: c.p, revealed: false, k: null, label: null, flipFound: false, hover: 0 }));
+    this.targets = pick.map(c => ({ p: c.p, revealed: false, k: null, label: null, flipFound: false, hover: 0,
+                                    choosing: false, guess: null, chHover: [0, 0] }));
   }
   canContinue(now) { return now - this.tState > 0.8; }
   advance(now) {
     switch (this.state) {
-      case S.INTRO:
-        if (this.st.kind === "ask") this.setState(S.ASK, now);
-        else if (this.st.kind === "paint") { this.painted.fill(0); this.tPaint = now; this.setState(S.PAINT1, now); }
-        else this.setState(S.TUNE, now);
-        break;
+      case S.INTRO: {
+        const kd = this.st.kind;
+        if (kd === "ask" || kd === "ask1") this.setState(S.ASK, now);
+        else if (kd === "paint") this.predictThen("k=5(이웃 5명) 지도는 k=1(이웃 1명) 지도와 비교해 어떨까요?",
+          ["더 매끈하다", "비슷하다", "더 들쭉날쭉하다"], () => { this.painted.fill(0); this.tPaint = now_(); this.setState(S.PAINT1, now_()); });
+        else if (kd === "tune") this.predictThen("숨겨 둔 시험 과일을 가장 잘 맞히는 k는 몇일까요?",
+          ["k=1", "k=2", "k=3", "k=4", "k=5"], () => this.setState(S.TUNE, now_()));
+        else this.predictThen("한 과일의 학습 데이터를 많이 지우면, 시험에서 어느 과일을 더 많이 틀릴까요?",
+          ["지운 과일을 더 많이 틀린다", "남은 과일을 더 많이 틀린다", "차이 없다"], () => this.setState(S.DATA, now_()));
+        break; }
       case S.ASK: if (this.targets.every(t => t.revealed)) this.endStage(now); break;
       case S.COMPARE: this.endStage(now); break;
       case S.TUNE_RES: if (this.tries.length >= 3) this.endStage(now); else { this.holdK = null; this.setState(S.TUNE, now); } break;
-      case S.STAGE_END:
-        if (this.stageIdx < STAGES.length - 1) { this.stageIdx++; this.startStage(now); } else this.setState(S.FINAL, now);
-        break;
+      case S.STAGE_END: this.reflect(); break;
     }
+  }
+  // 조작 전 예측 (DP4-3)
+  predictThen(question, options, then) {
+    this.setState(S.PREDICT, now_());
+    askChoice({ question, options }).then(r => { this.pred = r.choice; this.log("prediction", { prediction: r.choice }); then(); });
+  }
+  // 단계 사이 성찰 (DP7-2)
+  reflect() {
+    this.setState(S.REFLECT, now_());
+    askReflection({ title: `${this.st.name}을 마치며`, prompts: REFLECT[this.stageIdx] }).then(r => {
+      this.log("reflection", { answers: r.answers, talked: r.talked });
+      if (this.stageIdx < STAGES.length - 1) { this.stageIdx++; this.startStage(now_()); } else this.setState(S.FINAL, now_());
+    });
+  }
+  // 5단계: 학습 데이터 편집 (DP4-1, E6)
+  applyTool(p, now) {
+    if (!inField(p) || TOOLS.some((_, i) => inRect(p, toolRect(i)))) return;
+    if (this.tool === "erase") {
+      let bi = -1, bd = 45; this.train.forEach((t, i) => { const d = dist(t.p, p); if (d < bd) { bd = d; bi = i; } });
+      if (bi < 0) return; this.train.splice(bi, 1);
+    } else this.train.push({ p: [...p], label: this.tool === "apple" ? 1 : -1, mine: true });
+    this.mapCache = {}; this.edits++;
+    const ca = classAccuracy(this.k, this.train, this.test);
+    this.log("edit", { tool: this.tool, n_apple: this.train.filter(t => t.label > 0).length, n_berry: this.train.filter(t => t.label < 0).length,
+                       k: this.k, acc_apple: +ca[1].toFixed(3), acc_berry: +ca[-1].toFixed(3) });
+  }
+  pickTool(name, now) {
+    if (name === "done") {
+      const ca = classAccuracy(this.k, this.train, this.test);
+      this.final = { k: this.k, ca, na: this.train.filter(t => t.label > 0).length, nb: this.train.filter(t => t.label < 0).length };
+      this.log("data_done", { ...this.final, edits: this.edits });
+      this.endStage(now);
+    } else this.tool = name;
   }
   map(k) { return this.mapCache[k] || (this.mapCache[k] = computeMap(k, this.train)); }
   endStage(now) { this.setState(S.STAGE_END, now); }
@@ -303,6 +379,37 @@ class Game {
   // 매 프레임: cursor = 새 데이터 위치, click = 마우스 클릭(보스 제출용)
   update(dt, now, cursor) {
     const s = this.state;
+    if (this.st.kind === "ask1") this.k = 1;   // 1단계는 k를 감춤(=1)
+    if (s === S.ASK && cursor && this.st.kind === "ask1") {
+      for (const t of this.targets) {
+        if (t.revealed) continue;
+        if (!t.choosing) {
+          t.hover = dist(cursor, t.p) < 42 ? t.hover + dt : 0;
+          if (t.hover >= DWELL) t.choosing = true;
+        } else {   // 내 판단 먼저 (DP5-1): 🍎(왼쪽) / 🫐(오른쪽) 말풍선 위에 머물기
+          [-1, 1].forEach((sd, i) => {
+            const bp = [t.p[0] + sd * 80, t.p[1] - 10];
+            t.chHover[i] = dist(cursor, bp) < 34 ? t.chHover[i] + dt : 0;
+            if (t.chHover[i] >= CHOOSE_DWELL && t.guess === null) {
+              t.guess = i === 0 ? 1 : -1;
+              const r = knn(t.p, 1, this.train);
+              Object.assign(t, { revealed: true, k: 1, label: r.label, nn: r.idx[0] });
+              this.gain(30);
+              this.log("judge", { guess: t.guess, ai: r.label, same: t.guess === r.label, x: +f2(feat(t.p)[0]), y: +f2(feat(t.p)[1]),
+                                  nn_dist: +f2(dist(t.p, this.train[r.idx[0]].p) / UNIT) });
+            }
+          });
+        }
+      }
+      if (this.targets.every(t => t.revealed) && !this.askDoneAt) this.askDoneAt = now;
+      return;
+    }
+    if (s === S.DATA && cursor) {
+      TOOLS.forEach(([name], i) => {
+        this.toolHover[i] = inRect(cursor, toolRect(i)) ? this.toolHover[i] + dt : 0;
+        if (this.condition === "hand" && this.toolHover[i] >= TOOL_DWELL) { this.toolHover[i] = -10; this.pickTool(name, now); }
+      });
+    }
     if (s === S.ASK && cursor) {
       for (const t of this.targets) {
         const on = dist(cursor, t.p) < 42;
@@ -356,15 +463,20 @@ class Game {
   }
   submit(now) {
     const acc = testAccuracy(this.k, this.train, this.test);
-    this.tries.push({ k: this.k, acc });
+    this.tries.push({ k: this.k, acc, hint: tuneFeedback(this.k, acc, this.allAcc) });
     this.gain(Math.round(acc * 100));
     const best = Math.max(...this.allAcc);
     if (acc >= best - 1e-9) this.badge("튜닝 장인");
     this.log("submit", { k: this.k, accuracy: +acc.toFixed(3), best: +best.toFixed(3) });
     this.setState(S.TUNE_RES, now);
   }
-  click(now) {
+  click(now, cursor = null) {
+    if (overlayOpen()) return;
     if (this.state === S.TUNE) this.submit(now);
+    else if (this.state === S.DATA) {
+      const ti = TOOLS.findIndex((_, i) => inRect(cursor, toolRect(i)));
+      if (ti >= 0) this.pickTool(TOOLS[ti][0], now); else this.applyTool(cursor, now);
+    }
     else if (this.canContinue(now)) this.advance(now);
   }
   log(event, data) {
@@ -390,15 +502,26 @@ function drawTrain(g, scale = 1, x1 = FIELD[0], y1 = FIELD[1], x2 = FIELD[2], y2
   const sx = (x2 - x1) / (FIELD[2] - FIELD[0]), sy = (y2 - y1) / (FIELD[3] - FIELD[1]);
   for (const t of g.train) drawFruit([x1 + (t.p[0] - FIELD[0]) * sx, y1 + (t.p[1] - FIELD[1]) * sy], t.label, 15 * scale);
 }
+// 과정 수준 피드백 (DP6): 시도한 k의 결과를 '왜'와 함께
+function tuneFeedback(k, acc, all) {
+  const best = Math.max(...all), bk = all.indexOf(best) + 1;
+  if (acc >= best - 1e-9) return "이 데이터에서 가장 정확한 k 중 하나예요. 다른 k와 지도 모양을 비교해 보세요.";
+  if (k < bk) return "이웃이 적으면 엉뚱한 과일 하나에도 답이 바뀌어요. 빨간 원 주변의 '섬'을 찾아보세요.";
+  return "이웃이 많으면 경계 근처에서 다른 무리의 표까지 섞여요. 빨간 원이 경계 가까이에 있나요?";
+}
 function drawProbe(g, p, k) {   // 커서 = 새 데이터: 이웃 k개와 투표
-  const r = knn(p, k, g.train);
+  const r = knn(p, k, g.train), showDist = g.stageIdx >= 2;   // 단계적 공개: K=1 → K → 거리 수치
   ctx.setLineDash([8, 6]); circle(p[0], p[1], r.radius, null, "rgba(122,79,214,0.6)", 2); ctx.setLineDash([]);
-  for (const i of r.idx) { seg(p, g.train[i].p, C.PURPLE, 3); circle(g.train[i].p[0], g.train[i].p[1], 20, null, C.PURPLE, 3); }
+  for (const i of r.idx) {
+    const q = g.train[i].p; seg(p, q, C.PURPLE, 3); circle(q[0], q[1], 20, null, C.PURPLE, 3);
+    if (showDist) text(f2(dist(p, q) / UNIT), (p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 10, { size: 13, bold: true, color: C.PURPLE });
+  }
   ctx.globalAlpha = 0.9; drawFruit(p, r.label, 19); ctx.globalAlpha = 1;
   circle(p[0], p[1], 26, null, C.PURPLE, 3);
   const tx = p[0] + 34, ty = p[1] - 30;
-  panel(tx - 4, ty - 18, tx + 200, ty + 18, { fill: "rgba(255,255,255,0.95)", r: 10, stroke: C.PURPLE });
-  text(`k=${k}   사과 ${r.apple} : 블루베리 ${r.berry}`, tx + 8, ty, { size: 16, align: "left", bold: true, color: C.PURPLE, shadow: false });
+  const label = g.st.kind === "ask1" ? `가장 가까운 이웃: ${r.label > 0 ? "사과" : "블루베리"}` : `k=${k}   사과 ${r.apple} : 블루베리 ${r.berry}`;
+  panel(tx - 4, ty - 18, tx + 220, ty + 18, { fill: "rgba(255,255,255,0.95)", r: 10, stroke: C.PURPLE });
+  text(label, tx + 8, ty, { size: 16, align: "left", bold: true, color: C.PURPLE, shadow: false });
   return r;
 }
 function drawHud(g, now) {
@@ -406,16 +529,18 @@ function drawHud(g, now) {
   const st = g.st;
   text(st.name, 45, 50, { size: 30, bold: true, align: "left", color: st.kind === "tune" ? C.ORANGE : C.GOLD });
   text(st.title, 45, 90, { size: 21, align: "left" });
-  // 가운데: 현재 k (손가락 수)
+  // 가운데: 현재 k (손가락 수)  — 1단계에서는 감춤
   const cx = W / 2;
-  text("k =", cx - 150, 52, { size: 26, color: C.GRAY });
-  for (let k = 1; k <= 5; k++) {
+  if (st.kind === "ask1") text("가장 가까운 과일 하나를 보고 판단해요", cx, 52, { size: 22, color: C.GRAY });
+  else text("k =", cx - 150, 52, { size: 26, color: C.GRAY });
+  if (st.kind !== "ask1") for (let k = 1; k <= 5; k++) {
     const x = cx - 100 + (k - 1) * 52, on = k === g.k;
     circle(x, 52, 21, on ? C.PURPLE : "#ffffff", on ? C.PURPLE : "#cfd4de", 2);
     text(String(k), x, 53, { size: 22, bold: true, color: on ? "#fff" : C.GRAY, shadow: false });
   }
   const msgs = {
-    [S.ASK]: () => "손바닥을 '?' 위에 1초 멈추기  ·  손가락 수 = k",
+    [S.ASK]: () => g.st.kind === "ask1" ? "손바닥을 '?' 위에 1초 멈추고, 내 판단 말풍선(🍎 / 🫐)으로 손을 옮기기" : "손바닥을 '?' 위에 1초 멈추기  ·  손가락 수 = k",
+    [S.DATA]: () => `도구: ${TOOLS.find(t => t[0] === g.tool)[1]}   ·   ${g.condition === "hand" ? "집게(엄지+검지)로 적용" : "클릭으로 적용"}   ·   손가락 수 = k`,
     [S.PAINT1]: () => `손가락 1개(k=1)로 판을 칠하세요   ${Math.round(g.coverage() * 100)}% / ${COVER_GOAL * 100}%`,
     [S.PAINT5]: () => `손가락 5개(k=5)로 판을 칠하세요   ${Math.round(g.coverage() * 100)}% / ${COVER_GOAL * 100}%`,
     [S.TUNE]: () => g.condition === "hand" ? `k를 고르고 2초 유지하면 제출  (남은 기회 ${3 - g.tries.length})`
@@ -423,10 +548,15 @@ function drawHud(g, now) {
   };
   const msg = msgs[g.state] && msgs[g.state]();
   if (msg) text(msg, cx, 100, { size: 18, color: C.GRAY });
-  text(`XP ${g.xp}`, W - 300, 50, { size: 30, bold: true, align: "left", color: C.GOLD });
-  text(`${rankOf(g.xp)}   배지 ${g.badges.length}개`, W - 300, 82, { size: 17, align: "left", color: C.GRAY });
-  drawFruit([W - 290, 106], 1, 7); text("사과", W - 278, 106, { size: 14, align: "left", color: C.GRAY, shadow: false });
-  drawFruit([W - 215, 106], -1, 7); text("블루베리", W - 203, 106, { size: 14, align: "left", color: C.GRAY, shadow: false });
+  if (GAMIFY) {
+    text(`XP ${g.xp}`, W - 300, 50, { size: 30, bold: true, align: "left", color: C.GOLD });
+    text(`${rankOf(g.xp)}   배지 ${g.badges.length}개`, W - 300, 82, { size: 17, align: "left", color: C.GRAY });
+    drawFruit([W - 290, 106], 1, 7); text("사과", W - 278, 106, { size: 14, align: "left", color: C.GRAY, shadow: false });
+    drawFruit([W - 215, 106], -1, 7); text("블루베리", W - 203, 106, { size: 14, align: "left", color: C.GRAY, shadow: false });
+  } else {   // 클래스별 학습 데이터 수 (DP2-3)
+    const na = g.train.filter(t => t.label > 0).length;
+    drawClassBars(ctx, W - 300, 34, 260, [{ label: "🍎 사과", n: na, color: C.APPLE }, { label: "🫐 블루베리", n: g.train.length - na, color: C.BERRY }], { title: "학습 데이터 수" });
+  }
 }
 function drawCard(title, lines, color = C.GOLD, foot = "집게(엄지+검지) 한 번 / 클릭 / SPACE → 계속", yTop = 170, yBot = H - 60) {
   ctx.fillStyle = "rgba(238,241,246,0.65)"; ctx.fillRect(0, 0, W, H);
@@ -441,10 +571,29 @@ function render(g, now, cursor) {
 
   if (s === S.INTRO || s === S.ASK) {
     drawTrain(g);
+    const one = g.st.kind === "ask1";
     for (const t of g.targets || []) {
-      if (t.revealed) {
+      if (t.revealed && one) {
+        const q = g.train[t.nn].p; seg(t.p, q, C.PURPLE, 3); circle(q[0], q[1], 20, null, C.PURPLE, 3);
+        if (g.stageIdx >= 2) text(f2(dist(t.p, q) / UNIT), (t.p[0] + q[0]) / 2, (t.p[1] + q[1]) / 2 - 10, { size: 13, color: C.PURPLE });
+        drawFruit(t.p, t.label, 19); circle(t.p[0], t.p[1], 26, null, C.GOLD, 3);
+        const same = t.guess === t.label;
+        panel(t.p[0] - 120, t.p[1] + 30, t.p[0] + 120, t.p[1] + 78, { fill: "rgba(255,255,255,0.95)", r: 10, stroke: same ? C.GREEN : C.ORANGE });
+        text(`나: ${t.guess > 0 ? "사과" : "블루베리"}   AI: ${t.label > 0 ? "사과" : "블루베리"}`, t.p[0], t.p[1] + 46, { size: 15, bold: true, shadow: false });
+        text(same ? "판단이 같아요" : "판단이 달라요: 가장 가까운 과일은?", t.p[0], t.p[1] + 66, { size: 13, color: same ? C.GREEN : C.ORANGE, shadow: false });
+      } else if (t.revealed) {
         drawFruit(t.p, t.label, 19); circle(t.p[0], t.p[1], 26, null, C.GOLD, 3);
         text(`k=${t.k}${t.flipFound ? " · 바뀜!" : ""}`, t.p[0], t.p[1] + 40, { size: 15, bold: true, color: t.flipFound ? C.PURPLE : C.GOLD });
+      } else if (t.choosing) {
+        ctx.setLineDash([6, 5]); circle(t.p[0], t.p[1], 24, "rgba(255,255,255,0.9)", C.PURPLE, 2); ctx.setLineDash([]);
+        text("?", t.p[0], t.p[1] + 1, { size: 26, bold: true, color: C.PURPLE, shadow: false });
+        [-1, 1].forEach((sd, i) => {
+          const bp = [t.p[0] + sd * 80, t.p[1] - 10];
+          circle(bp[0], bp[1], 32, "rgba(255,255,255,0.97)", C.PURPLE, 2); drawFruit(bp, i === 0 ? 1 : -1, 15);
+          if (t.chHover[i] > 0) { ctx.beginPath(); ctx.arc(bp[0], bp[1], 38, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(1, t.chHover[i] / CHOOSE_DWELL));
+            ctx.strokeStyle = C.PURPLE; ctx.lineWidth = 5; ctx.stroke(); }
+        });
+        text("내 판단은?", t.p[0], t.p[1] + 42, { size: 15, bold: true, color: C.PURPLE });
       } else {
         ctx.setLineDash([6, 5]); circle(t.p[0], t.p[1], 24, "rgba(255,255,255,0.9)", C.GRAY, 2); ctx.setLineDash([]);
         text("?", t.p[0], t.p[1] + 1, { size: 26, bold: true, color: C.GRAY, shadow: false });
@@ -452,9 +601,11 @@ function render(g, now, cursor) {
           ctx.strokeStyle = C.GOLD; ctx.lineWidth = 5; ctx.stroke(); }
       }
     }
-    if (s === S.ASK && inField(cursor)) drawProbe(g, cursor, g.k);
-    if (s === S.ASK && g.targets.every(t => t.revealed))
-      text("다 물어봤어요! 다른 k로 '?'에 다시 가 보거나, 집게 / 클릭 / SPACE로 넘어가기", W / 2, y2 - 28, { size: 19, color: C.CYAN });
+    const allDone = g.targets.every(t => t.revealed);
+    if (s === S.ASK && inField(cursor) && (!one || allDone)) drawProbe(g, cursor, g.k);   // 1단계: 내 판단이 끝난 뒤에만 AI 탐침 공개
+    if (s === S.ASK && allDone)
+      text(one ? "다 판단했어요! 판 위를 움직이며 가장 가까운 이웃을 살펴보고, 집게 / 클릭 / SPACE로 넘어가기"
+               : "다 물어봤어요! 다른 k로 '?'에 다시 가 보거나, 집게 / 클릭 / SPACE로 넘어가기", W / 2, y2 - 28, { size: 19, color: C.CYAN });
   } else if (s === S.PAINT1 || s === S.PAINT5) {
     drawMap(g.painted, 0.35);
     drawTrain(g);
@@ -474,7 +625,7 @@ function render(g, now, cursor) {
       drawTrain(g, 0.6, x, top, x + mw, top + mh);
       text(k === 1 ? "k = 1  (이웃 1명)" : "k = 5  (이웃 5명)", x + mw / 2, top - 28, { size: 24, bold: true, color: C.PURPLE });
     }
-    text("두 지도를 비교해 보세요. 어느 쪽이 더 들쭉날쭉한가요?", W / 2, top + mh + 50, { size: 22 });
+    text(`내 예측: k=5 지도가 "${g.pred}"  ·  두 지도에서 서로 다른 칸 ${g.diffCells()}개`, W / 2, top + mh + 50, { size: 22 });
     text("엉뚱한 과일 하나 때문에 생긴 작은 '섬'을 찾아보세요.", W / 2, top + mh + 85, { size: 19, color: C.GRAY });
     text("집게 / 클릭 / SPACE → 계속", W / 2, y2 - 18, { size: 18, color: C.CYAN });
   } else if (s === S.TUNE || s === S.TUNE_RES) {
@@ -499,12 +650,42 @@ function render(g, now, cursor) {
         ctx.globalAlpha = 0.8; drawFruit(t.p, t.label, 11); ctx.globalAlpha = 1;
         circle(t.p[0], t.p[1], 15, null, ok ? C.GREEN : C.RED, 3);
       }
-      panel(W / 2 - 290, y1 + 14, W / 2 + 290, y1 + 120, { fill: "rgba(255,255,255,0.96)", r: 16, stroke: C.PURPLE });
+      panel(W / 2 - 400, y1 + 14, W / 2 + 400, y1 + 165, { fill: "rgba(255,255,255,0.96)", r: 16, stroke: C.PURPLE });
       text(`k = ${last.k}  →  시험 과일 정확도 ${Math.round(last.acc * 100)}%`, W / 2, y1 + 50, { size: 30, bold: true, color: C.PURPLE });
       text(`지금까지: ${g.tries.map(t => `k=${t.k} ${Math.round(t.acc * 100)}%`).join("   ")}`, W / 2, y1 + 92, { size: 18, color: C.GRAY });
+      text(last.hint, W / 2, y1 + 145, { size: 18, color: C.TEXT });
       text(g.tries.length >= 3 ? "집게 / 클릭 / SPACE → 결과 보기" : "초록 = 맞힘, 빨강 = 틀림   ·   집게 / 클릭 / SPACE → 다시 고르기",
         W / 2, y2 - 22, { size: 18, color: C.CYAN });
     }
+  }
+
+  else if (s === S.DATA) {
+    drawMap(g.map(g.k), 0.22);
+    for (const t of g.test) {   // 시험 과일: 초록 = 맞힘, 빨강 = 틀림 (즉시 갱신, DP6-1)
+      const ok = knn(t.p, g.k, g.train).label === t.label;
+      ctx.globalAlpha = 0.55; drawFruit(t.p, t.label, 9); ctx.globalAlpha = 1;
+      circle(t.p[0], t.p[1], 12, null, ok ? C.GREEN : C.RED, 2.5);
+    }
+    drawTrain(g);
+    for (const t of g.train) if (t.mine) circle(t.p[0], t.p[1], 19, null, C.GOLD, 2);
+    const ca = classAccuracy(g.k, g.train, g.test);
+    panel(x1 + 14, y1 + 14, x1 + 560, y1 + 92, { fill: "rgba(255,255,255,0.95)", r: 14, stroke: C.PURPLE });
+    text(`k = ${g.k}   과일별 시험 정확도`, x1 + 30, y1 + 36, { size: 18, bold: true, align: "left", color: C.PURPLE });
+    text(`🍎 사과 ${Math.round(ca[1] * 100)}%     🫐 블루베리 ${Math.round(ca[-1] * 100)}%     전체 ${Math.round(testAccuracy(g.k, g.train, g.test) * 100)}%`,
+      x1 + 30, y1 + 68, { size: 18, align: "left" });
+    TOOLS.forEach(([name, label], i) => {
+      const r = toolRect(i), on = g.tool === name;
+      panel(r[0], r[1], r[2], r[3], { fill: on ? "#efe7ff" : "rgba(255,255,255,0.95)", r: 12, stroke: on ? C.PURPLE : "#cfd4de", lw: on ? 3 : 1 });
+      text(label, (r[0] + r[2]) / 2, (r[1] + r[3]) / 2, { size: 17, bold: on, shadow: false });
+      if (g.toolHover[i] > 0) { ctx.fillStyle = "rgba(122,79,214,0.25)"; ctx.fillRect(r[0], r[3] - 5, (r[2] - r[0]) * Math.min(1, g.toolHover[i] / TOOL_DWELL), 5); }
+    });
+    if (inField(cursor) && !TOOLS.some((_, i) => inRect(cursor, toolRect(i)))) {
+      if (g.tool === "erase") circle(cursor[0], cursor[1], 45, null, C.RED, 2);
+      else { ctx.globalAlpha = 0.6; drawFruit(cursor, g.tool === "apple" ? 1 : -1, 15); ctx.globalAlpha = 1; }
+    }
+    text("작은 과일 = 숨겨 둔 시험 과일 (초록 원 = 맞힘, 빨강 원 = 틀림)   ·   노란 원 = 내가 넣은 데이터", W / 2, y2 - 20, { size: 16, color: C.GRAY });
+  } else if (s === S.PREDICT || s === S.REFLECT) {
+    drawTrain(g);
   }
 
   drawHud(g, now);
@@ -514,23 +695,30 @@ function render(g, now, cursor) {
     drawCard(`${st.name}:  ${st.title}`, INTRO[st.kind], st.kind === "tune" ? C.ORANGE : C.GOLD, undefined, 170, H - 120);
   } else if (s === S.STAGE_END) {
     const st = g.st, lines = [];
+    if (st.kind === "ask1") lines.push([`내 판단과 AI 판단이 같았던 '?': ${g.targets.filter(t => t.guess === t.label).length} / ${g.targets.length}`, C.TEXT]);
     if (st.kind === "ask") lines.push([`물어본 '?': ${g.targets.filter(t => t.revealed).length}개    k에 따라 답이 바뀐 곳 발견: ${g.targets.some(t => t.flipFound) ? "성공!" : "아직…"}`, C.TEXT]);
+    if (st.kind === "data" && g.final) {
+      lines.push([`학습 데이터: 사과 ${g.final.na}개, 블루베리 ${g.final.nb}개   (k=${g.final.k})`, C.TEXT]);
+      lines.push([`시험 정확도: 사과 ${Math.round(g.final.ca[1] * 100)}%, 블루베리 ${Math.round(g.final.ca[-1] * 100)}%    ·    내 예측: "${g.pred}"`, C.TEXT]);
+    }
     if (st.kind === "paint") lines.push(["k=1 지도와 k=5 지도를 모두 그렸어요.", C.TEXT]);
     if (st.kind === "tune") {
       lines.push([`내 시도: ${g.tries.map(t => `k=${t.k} → ${Math.round(t.acc * 100)}%`).join("    ")}`, C.TEXT]);
-      lines.push([`모든 k의 정확도: ${g.allAcc.map((a, i) => `k=${i + 1} ${Math.round(a * 100)}%`).join("  ")}`, C.GRAY]);
+      lines.push([`모든 k의 정확도: ${g.allAcc.map((a, i) => `k=${i + 1} ${Math.round(a * 100)}%`).join("  ")}     내 예측: ${g.pred}`, C.GRAY]);
     }
-    lines.push([`+${g.stageXp} XP    (누적 ${g.xp} / ${rankOf(g.xp)})`, C.GOLD], ["", C.TEXT]);
+    if (GAMIFY) lines.push([`+${g.stageXp} XP    (누적 ${g.xp} / ${rankOf(g.xp)})`, C.GOLD]);
+    lines.push(["", C.TEXT]);
     for (const t of INSIGHT[g.stageIdx]) lines.push([t, C.CYAN]);
-    if (g.newBadges.length) lines.push(["새 배지:  " + g.newBadges.join("  /  "), C.GOLD]);
-    drawCard(`${st.name} 완료!`, lines, C.GOLD, "집게 한 번 / 클릭 / SPACE: 다음      R: 이 단계 다시", 150, H - 30);
+    if (GAMIFY && g.newBadges.length) lines.push(["새 배지:  " + g.newBadges.join("  /  "), C.GOLD]);
+    drawCard(`${st.name} 완료!`, lines, C.GOLD, "집게 한 번 / 클릭 / SPACE: 성찰하고 다음 단계로      R: 이 단계 다시", 150, H - 30);
   } else if (s === S.FINAL) {
     drawCard("모든 단계 완료!", [
-      [`XP ${g.xp}  /  ${rankOf(g.xp)}     배지: ${g.badges.join(", ") || "-"}`, C.GOLD], ["", C.TEXT],
+      GAMIFY ? [`XP ${g.xp}  /  ${rankOf(g.xp)}     배지: ${g.badges.join(", ") || "-"}`, C.GOLD] : ["", C.TEXT],
       ["오늘 내가 발견한 것", C.TEXT],
-      ["1. k-NN은 가장 가까운 이웃 k개의 다수결로 새 데이터를 분류한다.", C.CYAN],
+      ["1. k-NN은 가장 가까운 이웃 k개의 다수결로 새 데이터를 분류한다. (거리 = 특징 공간에서의 가까움)", C.CYAN],
       ["2. k가 작으면 지도가 들쭉날쭉(과적합), 크면 매끈하지만 너무 크면 둔해진다.", C.CYAN],
-      ["3. 좋은 k는 숨겨 둔 시험 데이터로 확인해서 고른다.", C.CYAN]],
+      ["3. 좋은 k는 숨겨 둔 시험 데이터로 확인해서 고른다.", C.CYAN],
+      ["4. 한 쪽 데이터가 적으면 그 쪽을 더 많이 틀린다 (데이터 불균형과 편향).", C.CYAN]],
       C.GOLD, "R: 처음부터 다시      'CSV 저장' 버튼으로 기록 내려받기", 150, H - 40);
   }
 }
@@ -545,15 +733,16 @@ function drawHand(pts, k) {
 const video = document.getElementById("v");
 let game = null, condition = "mouse", landmarker = null, hand = null, lastVideoTime = -1, prev = null;
 const fingerK = new FingerK(), pinch = new Pinch();
-const mouse = { pos: null, click: false };
+const mouse = { pos: null, clicks: [] };
 
 function canvasPoint(e) { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
 canvas.addEventListener("pointermove", e => { mouse.pos = canvasPoint(e); });
-canvas.addEventListener("pointerdown", e => { mouse.pos = canvasPoint(e); mouse.click = true; });
+canvas.addEventListener("pointerdown", e => { mouse.pos = canvasPoint(e); mouse.clicks.push(mouse.pos); });
 canvas.addEventListener("wheel", e => { if (game && condition === "mouse") game.k = clamp(game.k + (e.deltaY > 0 ? -1 : 1), 1, 5); e.preventDefault(); }, { passive: false });
 window.addEventListener("keydown", e => {
   if (!game) return;
   const now = performance.now() / 1000;
+  if (overlayOpen()) return;
   if (e.key >= "1" && e.key <= "5" && condition === "mouse") game.k = +e.key;
   else if (e.key === " ") { e.preventDefault(); if (game.state !== S.TUNE) game.click(now); }
   else if (e.key === "r" || e.key === "R") {
@@ -572,9 +761,9 @@ function loop() {
       lastVideoTime = video.currentTime;
       const res = landmarker.detectForVideo(video, performance.now());
       hand = res.landmarks && res.landmarks.length ? res.landmarks[0].map(l => [(1 - l.x) * W, l.y * H]) : null;
-      if (hand && game) {
+      if (hand && game && !overlayOpen()) {
         game.k = fingerK.update(countFingers(hand));
-        if (pinch.update(hand) && game.state !== S.TUNE && game.canContinue(now)) game.click(now);
+        if (pinch.update(hand) && game.state !== S.TUNE && (game.state === S.DATA || game.canContinue(now))) game.click(now, palmCenter(hand));
       }
     }
   } else {
@@ -583,10 +772,18 @@ function loop() {
   }
   if (game) try {
     const cursor = condition === "hand" ? (hand ? palmCenter(hand) : null) : mouse.pos;
-    if (mouse.click) { mouse.click = false; if (condition === "mouse" || game.state !== S.TUNE) game.click(now); }
-    game.update(dt, now, cursor);
+    for (const cp of mouse.clicks.splice(0)) if (condition === "mouse" || game.state !== S.TUNE) game.click(now, cp);
+    if (!overlayOpen()) game.update(dt, now, cursor);
     render(game, now, cursor);
-    if (hand) drawHand(hand, game.k);
+    if (hand) {
+      drawHand(hand, game.k);
+      drawLandmarks(ctx, hand, [0, 5, 9, 13, 17, 4, 8, 12, 16, 20]);
+      if (!overlayOpen() && inField(cursor)) {   // 신체 → 수치 (DP2-1)
+        const q = feat(cursor), ln = [`손바닥 중심(0·5·9·13·17번 평균) → (x, y) = (${f2(q[0])}, ${f2(q[1])})`];
+        if (game.st.kind !== "ask1") ln.push(`펼친 손가락 ${game.k}개 → k = ${game.k}`);
+        drawReadout(ctx, cursor, ln);
+      }
+    }
   } catch (e) { console.error(e); }
   requestAnimationFrame(loop);
 }
@@ -638,7 +835,9 @@ try { const s = JSON.parse(localStorage.getItem("mtl_info") || "{}");
   if (s.studentName) document.getElementById("name").value = s.studentName;
   if (s.nickname) document.getElementById("nick").value = s.nickname;
   if (s.room) document.getElementById("room").value = s.room; } catch {}
-setupLeaderboard(GAME_ID, () => ({ room: game ? game.room : document.getElementById("room").value.trim(),
+hideGameFields();
+addDataNotice("손 특징점 21개의 (x, y) 좌표만 사용해요. 손바닥 중심(0·5·9·13·17번 평균)이 새 데이터의 위치, 펼친 손가락 수가 k가 돼요.");
+if (GAMIFY) setupLeaderboard(GAME_ID, () => ({ room: game ? game.room : document.getElementById("room").value.trim(),
                                    nickname: game ? game.nickname : "" }));
 requestAnimationFrame(loop);
 </script>

@@ -20,6 +20,8 @@
   .tag { display: inline-block; margin-top: 12px; font-size: 12px; color: #0b8fcf; border: 1px solid #b5dcf0;
     border-radius: 99px; padding: 2px 10px; }
   .soon { opacity: .45; }
+  h3.sec { margin: 30px 0 4px; font-size: 20px; }
+  p.secp { margin: 0 0 14px; color: #666; font-size: 14.5px; }
   .lbtn { display: inline-block; margin-top: 6px; padding: 14px 24px; border-radius: 14px; background: #7a4fd6; color: #fff;
     font-size: 19px; font-weight: 700; text-decoration: none; box-shadow: 0 6px 18px rgba(122,79,214,.3); }
   .lbtn:hover { background: #6a40c8; }
@@ -31,23 +33,41 @@
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
     <div>
       <h1>Move to Learn AI</h1>
-      <p class="sub">몸으로 배우는 인공지능 — 웹캠만 있으면 되는 체화형 AI 개념 학습 게임</p>
+      <p class="sub">몸으로 배우는 인공지능 — 컴퓨터 비전 기반 체화형 머신러닝 학습 프로그램</p>
     </div>
-    <a href="leaderboard.html" class="lbtn">🏆 순위표</a>
+    <a href="leaderboard.html" class="lbtn" id="lb" style="display:none">🏆 순위표</a>
   </div>
+  <h3 class="sec">지도학습 학습 활동</h3>
+  <p class="secp">손 동작이 곧 머신러닝 개념이 되도록 설계했어요. 활동마다 내가 먼저 판단하고 → 알고리즘과 비교하고 → 단계 사이에 생각을 정리해요.</p>
   <div class="grid">
     <a class="card" href="fruit-slice/">
       <div class="emoji">🍎</div>
       <h2>과일 베기: 내가 퍼셉트론!</h2>
-      <p>손을 휘둘러 사과와 블루베리를 가르며 결정 경계, 퍼셉트론 학습, XOR과 신경망을 배워요.</p>
-      <span class="tag">결정 경계 · 퍼셉트론 · XOR</span>
+      <p>내가 벤 선이 결정 경계가 돼요. 틀린 과일을 보고 선을 직접 옮기며 퍼셉트론의 학습 규칙을 몸으로 수행하고, 학습률을 바꿔 퍼셉트론과 비교해요.</p>
+      <span class="tag">결정 경계 · 가중치 갱신 · 학습률 · XOR</span>
     </a>
     <a class="card" href="knn-neighbors/">
       <div class="emoji">🖐</div>
       <h2>이웃에게 물어봐: k-NN</h2>
-      <p>손바닥 위치가 새 데이터, 펼친 손가락 수가 k! 가까운 이웃의 투표로 분류하고, 과적합과 최적의 k를 찾아요.</p>
-      <span class="tag">k-최근접 이웃 · 과적합 · 하이퍼파라미터</span>
+      <p>손바닥 위치가 새 데이터, 펼친 손가락 수가 k! 내가 먼저 판단한 뒤 이웃의 투표와 비교하고, 학습 데이터를 직접 바꿔 불균형이 만드는 편향을 확인해요.</p>
+      <span class="tag">k-최근접 이웃 · 거리 · 하이퍼파라미터 · 데이터 불균형</span>
     </a>
+    <div class="card soon">
+      <div class="emoji">↔️</div>
+      <h2>마진을 벌려라: SVM</h2>
+      <p>두 손 사이 간격으로 마진의 폭을 벌리고 좁혀요. (준비 중)</p>
+      <span class="tag">서포트 벡터 · 마진 · C</span>
+    </div>
+    <div class="card soon">
+      <div class="emoji">📈</div>
+      <h2>팔로 긋는 회귀선</h2>
+      <p>팔의 기울기와 높이가 회귀선의 기울기와 절편이 돼요. (준비 중)</p>
+      <span class="tag">선형 회귀 · 잔차 · 오차 제곱합</span>
+    </div>
+  </div>
+  <h3 class="sec">그 밖의 활동</h3>
+  <p class="secp">연구용 프로그램 범위 밖의 활동이에요. 얼굴 활동은 얼굴 특징점을 사용해요.</p>
+  <div class="grid">
     <a class="card" href="face-features/">
       <div class="emoji">🙂</div>
       <h2>표정 특징 공간</h2>
@@ -66,16 +86,18 @@
       <p>내 얼굴의 점 2개를 골라 특징을 직접 만들어요. 가까이·멀리·고개 돌리기 시험을 버티는 튼튼한 특징을 설계하고, 구글 AI의 특징과 대결해요.</p>
       <span class="tag">특징 설계 · 정규화 · 강건성 · 딥러닝과 비교</span>
     </a>
-    <div class="card soon">
-      <div class="emoji">🧩</div>
-      <h2>다음 게임 준비 중</h2>
-      <p>새로운 AI 개념 게임이 이곳에 추가될 예정이에요.</p>
-    </div>
   </div>
   <footer>
     웹캠 영상은 사용하는 컴퓨터 안에서만 처리되며 서버로 전송되지 않습니다.<br>
     손·얼굴 인식: Google MediaPipe · 제작: 김한나 (AI융합교육대학원 박사과정)
   </footer>
 </main>
+<script>
+  // 예전 XP·순위표는 주소 끝에 ?game 을 붙였을 때만 (연구용 기본값: 끔)
+  if (new URLSearchParams(location.search).has("game")) {
+    document.getElementById("lb").style.display = "inline-block";
+    document.querySelectorAll("a.card").forEach(a => { if (!a.href.includes("?")) a.href += "?game"; });
+  }
+</script>
 </body>
 </html>
