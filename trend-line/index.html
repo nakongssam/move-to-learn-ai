@@ -14,18 +14,18 @@
     - 한 손만 쓸 때: 엄지·검지를 붙인 채 끌었다 떼면 선이 그어짐 (손동작 부담을 줄인 대체 방식)
   입력 방식: 손(웹캠) / 마우스·터치(선 끝의 손잡이 끌기) → 기록에 condition으로 저장
 -->
-<link rel="stylesheet" href="../common/ui.css?v=1">
+<link rel="stylesheet" href="../common/ui.css?v=2">
 </head>
 <body class="activity">
 <div id="wrap"><canvas id="c" width="1280" height="720"></canvas></div>
 <video id="v" playsinline muted style="display:none"></video>
 <div id="start"></div>
-<div id="tools"><a href="../">🏠 홈</a><button id="csv">기록 CSV 저장</button></div>
+<div id="tools"><button id="csv" title="활동 기록을 CSV 파일로 저장">⬇ 기록</button><a href="../" title="학습 활동 목록으로">⌂ 목록</a></div>
 
 <script type="module">
 import { sendToSheet } from "../common/sheet.js?v=3";
 import { askChoice, askReflection, drawLandmarks, drawReadout, addDataNotice, overlayOpen,
-         renderStart, offerMouseFallback, openPrivacyPanel, drawStageDots, view } from "../common/learn.js?v=2";
+         renderStart, offerMouseFallback, openPrivacyPanel, drawStageDots, view } from "../common/learn.js?v=3";
 renderStart({ emoji: "📈", goal: "예측하기", title: "경향선으로 예측하기",
   concept: "1단계부터 차례로 열려요: 선 긋기 → 잔차 → 오차 제곱합 → 이상치",
   desc: "기온이 오르면 아이스크림이 얼마나 팔릴까요? 점들의 경향을 따라 선을 그어 새 날의 판매량을 예측하고, 내 선이 얼마나 벗어났는지 재며 컴퓨터가 찾은 선과 비교해요.",
@@ -48,9 +48,9 @@ const STAGES = [
   { name: "3단계", title: "내 선과 컴퓨터의 선", kind: "compare" },
   { name: "4단계", title: "이상한 날이 끼면?", kind: "outlier" },
 ];
-const C = { TEXT: "#1f2330", GRAY: "#6b7080", LINE: "#e3e6ee", ACC: "#6b4fd6", ACC_SOFT: "#f1edff", ME: "#0b8fcf",
+const C = { TEXT: "#26282e", GRAY: "#8b909c", LINE: "#e6e8ed", ACC: "#26282e", ACC_SOFT: "#f3f4f7", ME: "#0b8fcf",
   PC: "#d99a00", RED: "#e0483b", GREEN: "#1f9d57", DOT: "#e8790c", WHITE: "#ffffff" };
-const FONT = '"Pretendard","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif';
+const FONT = '"Pretendard Variable","Pretendard",-apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif';
 const HAND_CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 const INTRO = {
@@ -263,10 +263,21 @@ const confirmRect = () => [W - 260, PLOT[3] - 30, W - 30, PLOT[3] + 34];
 // 그리기
 // =====================================================================
 function rr(x1, y1, x2, y2, r) { ctx.beginPath(); ctx.roundRect(x1, y1, x2 - x1, y2 - y1, r); }
-function panel(x1, y1, x2, y2, { fill = "rgba(255,255,255,0.94)", r = 16, stroke = "rgba(30,40,70,0.08)", lw = 1 } = {}) {
-  rr(x1, y1, x2, y2, r); ctx.fillStyle = fill; ctx.fill(); if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+function panel(x1, y1, x2, y2, { fill = "#ffffff", r = 24, stroke = null, lw = 1, shadow } = {}) {
+  // 모던 미니멀: 테두리 없이 흰 카드 + 넓고 부드러운 그림자 (색 막대 등 흰색이 아닌 면은 그림자 없음)
+  const white = /^#fff(fff)?$/i.test(fill) || fill.startsWith("rgba(255,255,255");
+  const big = white && (y2 - y1) > 36;
+  if (big) stroke = null;   // 큰 흰 카드는 테두리 대신 그림자
+  const sh = shadow ?? (big || (white && !stroke && (y2 - y1) > 36));
+  rr(x1, y1, x2, y2, r);
+  if (sh) { ctx.save(); ctx.shadowColor = "rgba(28,33,48,0.09)"; ctx.shadowBlur = 36; ctx.shadowOffsetY = 12; }
+  ctx.fillStyle = white ? "#ffffff" : fill; ctx.fill();
+  if (sh) ctx.restore();
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
 }
 function text(s, x, y, { size = 18, color = C.TEXT, bold = false, align = "left", base = "middle" } = {}) {
+  s = String(s).replace(/집게(\(엄지\+검지\))?( 한 번)? \/ 클릭 \/ SPACE로/g, condition === "hand" ? "집게로" : "클릭으로")
+    .replace(/집게(\(엄지\+검지\))?( 한 번)? \/ 클릭 \/ SPACE/g, condition === "hand" ? "집게" : "클릭");   // 입력 방식에 맞는 말만 보여 줌
   ctx.font = `${bold ? 700 : 400} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillStyle = color; ctx.fillText(s, x, y);
 }
 function seg(a, b, color, lw, dash = null) {
@@ -322,12 +333,12 @@ function drawHud(g) {
   const dx = drawStageDots(ctx, 46, 92, STAGES.length, g.stageIdx);
   text(`${g.stageIdx + 1} / ${STAGES.length}단계`, dx + 8, 92, { size: 15, color: C.GRAY });
   const msg = {
-    [S.DRAW]: g.condition === "hand" ? "두 손 검지 끝으로 선을 맞추고 1.5초 멈추기  ·  한 손이면 집게로 끌었다 떼기" : "손잡이를 끌어 선을 맞추고 '이 선으로 확정' 누르기",
-    [S.EDIT]: `도구: ${TOOLS.find(t => t[0] === g.tool)[1]}  ·  ${g.condition === "hand" ? "집게로 적용" : "클릭으로 적용"}  ·  회색 선 = 처음 데이터의 선, 보라 점 = 내가 넣은 점`,
-    [S.PRED_RESULT]: "흰 점 = 내 선의 예측, 초록 점 = 실제 판매량  ·  집게 / 클릭 / SPACE → 계속",
-    [S.COMPARE]: "노란 네모 = 컴퓨터 선의 잔차², 컴퓨터는 이 넓이의 합이 가장 작은 선을 계산해요  ·  집게 / 클릭 / SPACE → 계속",
+    [S.DRAW]: g.condition === "hand" ? "두 검지로 선을 맞추고 1.5초 멈추기" : "손잡이를 끌고 '확정' 누르기",
+    [S.EDIT]: `도구: ${TOOLS.find(t => t[0] === g.tool)[1]}  ·  회색 선 = 처음 선`,
+    [S.PRED_RESULT]: "흰 점 = 내 예측, 초록 점 = 실제  ·  집게 / 클릭 / SPACE → 계속",
+    [S.COMPARE]: "노란 네모 = 잔차²  ·  집게 / 클릭 / SPACE → 계속",
   }[g.state];
-  if (msg) text(msg, W / 2 + 120, 66, { size: msg.length > 60 ? 15 : 17, color: C.GRAY, align: "center" });
+  if (msg) text(msg, W / 2 + 120, 62, { size: 18, color: C.GRAY, align: "center" });
 }
 // 오른쪽 정보 패널: 단계마다 공개하는 수치가 늘어남 (선 → 잔차 → 오차 제곱합)
 function drawSide(g) {
@@ -357,7 +368,7 @@ function drawCard(title, lines, foot = "집게 한 번 / 클릭 / SPACE → 계�
   ctx.fillStyle = "rgba(243,244,248,0.7)"; ctx.fillRect(0, 0, W, H);
   const y1 = 150, y2 = y1 + 140 + lines.length * 36;
   panel(190, y1, W - 190, y2, { fill: "#fff", r: 22 });
-  text(title, W / 2, y1 + 50, { size: 32, bold: true, color: C.ACC, align: "center" });
+  text(title, W / 2, y1 + 54, { size: 32, bold: true, color: C.TEXT, align: "center" });
   lines.forEach(([s, c], i) => text(s, W / 2, y1 + 104 + i * 36, { size: 19, color: c || C.TEXT, align: "center" }));
   text(foot, W / 2, y2 - 28, { size: 16, color: C.GRAY, align: "center" });
 }
@@ -482,10 +493,7 @@ window.addEventListener("keydown", e => {
   else if (e.key === "r" || e.key === "R") game.startStage(now_());
 });
 
-function paintBackground() {
-  const gr = ctx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#f7f8fb"); gr.addColorStop(1, "#e9edf4");
-  ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
-}
+function paintBackground() { ctx.clearRect(0, 0, W, H); }   // 투명: 페이지 배경(연회색)이 그대로 보임
 function loop() {
   const now = now_();
   let pev = null;
