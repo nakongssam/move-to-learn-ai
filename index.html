@@ -4,85 +4,104 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Move to Learn AI — 몸으로 배우는 인공지능</title>
-<link rel="stylesheet" href="common/ui.css?v=1">
+<link rel="stylesheet" href="common/ui.css?v=2">
 <style>
-  main { max-width: 980px; margin: 0 auto; padding: 48px 24px 40px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 64px 28px 48px; }
   header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-  h1 { font-size: 34px; margin: 0; letter-spacing: -0.5px; }
-  .sub { color: var(--muted); margin: 6px 0 0; font-size: 16px; }
-  .flow { display: flex; gap: 8px; flex-wrap: wrap; margin: 24px 0 8px; }
-  .flow span { font-size: 13.5px; background: var(--surface); border: 1px solid var(--line); border-radius: 99px; padding: 5px 12px; color: #3a3f4d; }
-  .flow b { color: var(--accent-ink); }
-  h2.sec { font-size: 18px; margin: 34px 0 4px; }
-  p.secp { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
-  .card { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
-    padding: 20px 20px 18px; color: inherit; text-decoration: none; transition: transform .15s, border-color .15s, box-shadow .15s; }
-  a.card:hover { transform: translateY(-2px); border-color: var(--accent); box-shadow: 0 10px 28px rgba(30,40,70,.08); }
-  .card .top { display: flex; align-items: center; gap: 12px; }
-  .card .ico { font-size: 30px; width: 52px; height: 52px; border-radius: 14px; background: var(--accent-soft); display: flex; align-items: center; justify-content: center; flex: none; }
-  .goal { display: inline-block; font-size: 12px; font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); border-radius: 99px; padding: 2px 9px; }
-  .card h3 { margin: 4px 0 0; font-size: 18.5px; letter-spacing: -0.2px; }
-  .card p { margin: 12px 0 0; color: #4a4f5c; font-size: 14px; line-height: 1.65; flex: 1; }
-  .meta { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
-  .soon { opacity: .5; }
-  .other .card { padding: 16px 18px; }
-  .lbtn { display: none; padding: 10px 18px; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 700; text-decoration: none; }
-  footer { margin-top: 40px; color: var(--muted); font-size: 13px; line-height: 1.7; border-top: 1px solid var(--line); padding-top: 16px; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .2px; }
+  .eyebrow::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--hi); }
+  h1 { font-size: clamp(40px, 6vw, 64px); font-weight: 800; margin: 10px 0 0; letter-spacing: -2px; line-height: 1.02; }
+  .sub { color: var(--ink-2); margin: 14px 0 0; font-size: 17px; font-weight: 500; }
+  .flow { display: flex; gap: 10px; flex-wrap: wrap; margin: 30px 0 0; }
+  .flow span { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; background: var(--surface);
+    border-radius: 99px; padding: 8px 16px 8px 8px; color: var(--ink-2); box-shadow: var(--shadow); }
+  .flow b { width: 24px; height: 24px; border-radius: 50%; background: var(--soft); color: var(--ink); font-size: 12px;
+    display: inline-flex; align-items: center; justify-content: center; }
+  .flow span.alt { padding-left: 16px; }
+  h2.sec { font-size: 22px; font-weight: 800; margin: 56px 0 4px; letter-spacing: -0.5px; }
+  p.secp { margin: 0 0 20px; color: var(--muted); font-size: 14.5px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px; }
+  .card { position: relative; display: flex; flex-direction: column; background: var(--surface); border-radius: var(--radius);
+    padding: 24px 24px 22px; color: inherit; text-decoration: none; box-shadow: var(--shadow); transition: transform .2s, box-shadow .2s; }
+  a.card:hover { transform: translateY(-4px); box-shadow: var(--shadow-hi); }
+  .card .ico { font-size: 32px; width: 64px; height: 64px; border-radius: 22px; background: var(--soft); display: flex; align-items: center; justify-content: center; }
+  .goal { display: inline-flex; align-items: center; gap: 6px; margin-top: 20px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+  .goal::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--hi); }
+  .card h3 { margin: 6px 0 0; font-size: 21px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.3; }
+  .card p { margin: 10px 0 0; color: var(--ink-2); font-size: 14.5px; line-height: 1.7; flex: 1; }
+  .meta { margin-top: 20px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tags span { font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--soft); border-radius: 99px; padding: 5px 10px; }
+  .go { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 16px; border-radius: 99px;
+    background: var(--ink); color: #fff; font-size: 13px; font-weight: 700; }
+  .soon { box-shadow: none; background: rgba(255,255,255,.5); }
+  .soon .go { background: var(--soft-2); color: var(--muted); }
+  .soon h3, .soon p { color: var(--muted); }
+  .other { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .other .card { flex-direction: row; align-items: center; gap: 16px; padding: 18px 20px; }
+  .other .ico { width: 52px; height: 52px; font-size: 26px; border-radius: 18px; flex: none; }
+  .other h3 { margin: 0; font-size: 16.5px; }
+  .other p { margin: 3px 0 0; font-size: 13px; line-height: 1.55; color: var(--muted); }
+  .lbtn { display: none; padding: 12px 20px; border-radius: 99px; background: var(--ink); color: #fff; font-weight: 700; text-decoration: none; }
+  footer { margin-top: 64px; color: var(--muted); font-size: 13px; line-height: 1.8; }
+  footer .lock { display: inline-flex; align-items: center; gap: 8px; background: var(--surface); border-radius: 99px; padding: 10px 18px;
+    box-shadow: var(--shadow); color: var(--ink-2); font-weight: 500; margin-bottom: 14px; }
 </style>
 </head>
 <body>
 <main>
   <header>
     <div>
-      <h1>Move to Learn AI</h1>
-      <p class="sub">몸으로 배우는 인공지능 · 컴퓨터 비전 기반 체화형 머신러닝 학습 프로그램</p>
+      <span class="eyebrow">컴퓨터 비전 기반 체화형 머신러닝 학습 프로그램</span>
+      <h1>Move to<br>Learn AI</h1>
+      <p class="sub">손을 움직이며 AI가 데이터로 배우는 과정을 직접 확인해요.</p>
     </div>
     <a href="leaderboard.html" class="lbtn" id="lb">🏆 순위표</a>
   </header>
   <div class="flow">
-    <span><b>1</b> 내가 먼저 판단하기</span><span><b>2</b> AI와 비교하기</span><span><b>3</b> 왜 그런지 과정 보기</span><span><b>4</b> 단계 사이에 돌아보기</span>
-    <span>🖐 손(웹캠) 또는 🖱 마우스로 같은 활동</span>
+    <span><b>1</b>내가 먼저 판단하기</span><span><b>2</b>AI와 비교하기</span><span><b>3</b>왜 그런지 과정 보기</span><span><b>4</b>단계 사이에 돌아보기</span>
+    <span class="alt">🖐 손 또는 🖱 마우스</span>
   </div>
 
   <h2 class="sec">학습 활동</h2>
   <p class="secp">알고리즘 이름과 수식은 활동 안에서 단계마다 차례로 열려요.</p>
   <div class="grid">
     <a class="card" href="trend-line/">
-      <div class="top"><div class="ico">📈</div><div><span class="goal">예측하기</span><h3>경향선으로 예측하기</h3></div></div>
-      <p>기온과 아이스크림 판매량의 경향을 따라 선을 그어 처음 보는 날을 예측해요. 내 선이 얼마나 벗어났는지 재고, 이상한 날 하나가 선을 얼마나 바꾸는지 확인해요.</p>
-      <div class="meta"><span>잔차 · 오차 제곱합 · 이상치</span><span>4단계</span></div>
+      <div class="ico">📈</div>
+      <span class="goal">예측하기</span><h3>경향선으로 예측하기</h3>
+      <p>기온과 아이스크림 판매량의 경향을 따라 선을 그어 처음 보는 날을 예측해요. 이상한 날 하나가 선을 얼마나 바꾸는지도 확인해요.</p>
+      <div class="meta"><div class="tags"><span>잔차</span><span>오차 제곱합</span><span>4단계</span></div><span class="go">시작 →</span></div>
     </a>
     <a class="card" href="knn-neighbors/">
-      <div class="top"><div class="ico">🖐</div><div><span class="goal">편향 확인하기</span><h3>이웃에게 물어봐</h3></div></div>
-      <p>새 과일이 무엇인지 가까운 이웃에게 물어 정해요. 이웃 수를 바꿔 보고, 한 과일의 데이터를 줄이면 누가 더 많이 틀리는지 확인해요.</p>
-      <div class="meta"><span>이웃 수 · 거리 · 데이터 불균형</span><span>5단계</span></div>
+      <div class="ico">🖐</div>
+      <span class="goal">편향 확인하기</span><h3>이웃에게 물어봐</h3>
+      <p>새 과일이 무엇인지 가까운 이웃에게 물어 정해요. 한 과일의 데이터를 줄이면 누가 더 많이 틀리는지 확인해요.</p>
+      <div class="meta"><div class="tags"><span>이웃 수</span><span>데이터 불균형</span><span>5단계</span></div><span class="go">시작 →</span></div>
     </a>
     <a class="card" href="fruit-slice/">
-      <div class="top"><div class="ico">🍎</div><div><span class="goal">고치기</span><h3>과일 가르기: 경계선 고치기</h3></div></div>
-      <p>사과와 블루베리를 가르는 선을 긋고, 틀린 과일을 보고 선을 직접 고쳐요. 컴퓨터가 같은 과일을 보고 선을 고치는 방식과 비교해요.</p>
-      <div class="meta"><span>경계선 · 가중치 · 학습률</span><span>5단계</span></div>
+      <div class="ico">🍎</div>
+      <span class="goal">고치기</span><h3>과일 가르기</h3>
+      <p>사과와 블루베리를 가르는 선을 긋고, 틀린 과일을 보고 선을 직접 고쳐요. 컴퓨터가 선을 고치는 방식과 비교해요.</p>
+      <div class="meta"><div class="tags"><span>경계선</span><span>학습률</span><span>5단계</span></div><span class="go">시작 →</span></div>
     </a>
     <div class="card soon">
-      <div class="top"><div class="ico">↔️</div><div><span class="goal">여유 넓히기</span><h3>가장 넓은 길 찾기</h3></div></div>
-      <p>두 손 사이 간격으로 두 무리 사이의 길을 넓혀요. (준비 중)</p>
-      <div class="meta"><span>마진 · 서포트 벡터</span><span>준비 중</span></div>
+      <div class="ico">↔️</div>
+      <span class="goal">여유 넓히기</span><h3>가장 넓은 길 찾기</h3>
+      <p>두 손 사이 간격으로 두 무리 사이의 길을 넓혀요.</p>
+      <div class="meta"><div class="tags"><span>마진</span><span>서포트 벡터</span></div><span class="go">준비 중</span></div>
     </div>
   </div>
 
   <h2 class="sec">그 밖의 활동</h2>
   <p class="secp">연구용 프로그램 범위 밖의 활동이에요. 얼굴 활동은 얼굴 특징점을 사용해요.</p>
   <div class="grid other">
-    <a class="card" href="face-features/"><div class="top"><div class="ico">🙂</div><div><h3>표정 특징 공간</h3></div></div>
-      <p>표정을 숫자로 바꿔 데이터를 모으고 AI를 학습시켜요.</p></a>
-    <a class="card" href="feature-maker/"><div class="top"><div class="ico">🔧</div><div><h3>얼굴 특징 설계소</h3></div></div>
-      <p>얼굴 점 2개로 특징을 직접 만들고 강건성을 시험해요.</p></a>
-    <a class="card" href="dog-trainer/"><div class="top"><div class="ico">🐶</div><div><h3>AI 강아지 훈련사</h3></div></div>
-      <p>엄지 척과 엄지 내림으로 보상을 주며 강화학습을 체험해요.</p></a>
+    <a class="card" href="face-features/"><div class="ico">🙂</div><div><h3>표정 특징 공간</h3><p>표정을 숫자로 바꿔 데이터를 모으고 AI를 학습시켜요.</p></div></a>
+    <a class="card" href="feature-maker/"><div class="ico">🔧</div><div><h3>얼굴 특징 설계소</h3><p>얼굴 점 2개로 특징을 직접 만들고 강건성을 시험해요.</p></div></a>
+    <a class="card" href="dog-trainer/"><div class="ico">🐶</div><div><h3>AI 강아지 훈련사</h3><p>엄지 척과 엄지 내림으로 보상을 주며 강화학습을 체험해요.</p></div></a>
   </div>
 
   <footer>
-    🔒 웹캠 영상은 사용하는 컴퓨터 안에서만 처리되며 저장하거나 서버로 보내지 않아요. 손 점 21개의 좌표만 사용해요.<br>
+    <span class="lock">🔒 웹캠 영상은 이 컴퓨터 안에서만 처리되고 저장·전송하지 않아요. 손 점 21개의 좌표만 사용해요.</span><br>
     손 인식: Google MediaPipe · 제작: 김한나 (AI융합교육대학원 박사과정)
   </footer>
 </main>

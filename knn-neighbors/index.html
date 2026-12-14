@@ -14,18 +14,18 @@
     - 펼친 손가락 수 = k (몇 명의 이웃에게 물어볼지)
   입력 방식: 손(웹캠) / 마우스·터치(숫자 키 1~5 또는 화면의 k 버튼) → 기록에 condition으로 저장
 -->
-<link rel="stylesheet" href="../common/ui.css?v=1">
+<link rel="stylesheet" href="../common/ui.css?v=2">
 </head>
 <body class="activity">
 <div id="wrap"><canvas id="c" width="1280" height="720"></canvas></div>
 <video id="v" playsinline muted style="display:none"></video>
 
 <div id="start"></div>
-<div id="tools"><a href="../">🏠 홈</a><button id="csv">기록 CSV 저장</button></div>
+<div id="tools"><button id="csv" title="활동 기록을 CSV 파일로 저장">⬇ 기록</button><a href="../" title="학습 활동 목록으로">⌂ 목록</a></div>
 
 <script type="module">
 import { sendToSheet, setupLeaderboard } from "../common/sheet.js?v=3";
-import { GAMIFY, askChoice, askReflection, drawClassBars, drawLandmarks, drawReadout, addDataNotice, hideGameFields, overlayOpen, renderStart, offerMouseFallback, openPrivacyPanel, drawStageDots, view } from "../common/learn.js?v=2";
+import { GAMIFY, askChoice, askReflection, drawClassBars, drawLandmarks, drawReadout, addDataNotice, hideGameFields, overlayOpen, renderStart, offerMouseFallback, openPrivacyPanel, drawStageDots, view } from "../common/learn.js?v=3";
 renderStart({"emoji": "🖐", "goal": "편향 확인하기", "title": "이웃에게 물어봐", "concept": "1단계부터 차례로 열려요: 가장 가까운 이웃 → 이웃 수 k → 거리 → 데이터 바꾸기", "desc": "새 과일이 무엇인지 가까운 이웃에게 물어 정해요. 이웃 수를 바꾸면 답이 어떻게 달라지는지 보고, 한 과일의 데이터를 줄이면 누가 더 많이 틀리는지 확인해요.", "handHint": "손바닥 위치 = 새 과일, 펼친 손가락 수 = 이웃 수", "mouseHint": "마우스 위치 = 새 과일, 숫자 키 1~5 = 이웃 수"});
 const GAME_ID = "knn";
 // =====================================================================
@@ -56,9 +56,9 @@ const GW = 48, GH = 22;     // 지도 칸 수
 const RANKS = [[0, "견습생"], [250, "이웃 탐정"], [600, "데이터 탐험가"], [1000, "AI 튜너"]];
 const HAND_CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const C = { WHITE: "#ffffff", TEXT: "#26262e", GRAY: "#6b6b78", CYAN: "#0b8fcf", GREEN: "#1fa35a", GOLD: "#d99a00",
-  ORANGE: "#e8790c", APPLE: "#e63c3c", BERRY: "#326ec8", RED: "#e23b3b", PURPLE: "#6b4fd6" };
-const FONT = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif';
+const C = { WHITE: "#ffffff", TEXT: "#26282e", GRAY: "#8b909c", CYAN: "#0b8fcf", GREEN: "#1fa35a", GOLD: "#d99a00",
+  ORANGE: "#e8790c", APPLE: "#e63c3c", BERRY: "#326ec8", RED: "#e23b3b", PURPLE: "#26282e" };
+const FONT = '"Pretendard Variable","Pretendard",-apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif';
 
 const INTRO = {
   ask1: [["새로운 과일이 '?'로 나타났어요. 사과일까, 블루베리일까?", C.TEXT],
@@ -110,13 +110,21 @@ function rrPath(x1, y1, x2, y2, r) {
   ctx.beginPath(); ctx.moveTo(x1 + r, y1); ctx.arcTo(x2, y1, x2, y2, r); ctx.arcTo(x2, y2, x1, y2, r);
   ctx.arcTo(x1, y2, x1, y1, r); ctx.arcTo(x1, y1, x2, y1, r); ctx.closePath();
 }
-function panel(x1, y1, x2, y2, { fill = "rgba(255,255,255,0.82)", r = 16, stroke = "rgba(0,0,0,0.12)", lw = 1 } = {}) {
-  rrPath(x1, y1, x2, y2, r); ctx.fillStyle = fill; ctx.fill();
+function panel(x1, y1, x2, y2, { fill = "#ffffff", r = 24, stroke = null, lw = 1, shadow } = {}) {
+  // 모던 미니멀: 테두리 없이 흰 카드 + 넓고 부드러운 그림자 (색 막대 등 흰색이 아닌 면은 그림자 없음)
+  const white = /^#fff(fff)?$/i.test(fill) || fill.startsWith("rgba(255,255,255");
+  const big = white && (y2 - y1) > 36;
+  if (big) stroke = null;   // 큰 흰 카드는 테두리 대신 그림자
+  const sh = shadow ?? (big || (white && !stroke && (y2 - y1) > 36));
+  rrPath(x1, y1, x2, y2, r);
+  if (sh) { ctx.save(); ctx.shadowColor = "rgba(28,33,48,0.09)"; ctx.shadowBlur = 36; ctx.shadowOffsetY = 12; }
+  ctx.fillStyle = white ? "#ffffff" : fill; ctx.fill();
+  if (sh) ctx.restore();
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
 }
 function text(s, x, y, { size = 24, color = C.TEXT, bold = false, align = "center", base = "middle", shadow = true } = {}) {
   ctx.font = `${bold ? 700 : 400} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = base;
-  if (shadow) { ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fillText(s, x + 1.5, y + 1.5); }
+  if (shadow && condition === "hand" && !view.hideVideo) { ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fillText(s, x + 1.5, y + 1.5); }
   ctx.fillStyle = color; ctx.fillText(s, x, y);
 }
 function circle(x, y, r, fill, stroke, lw = 1) {
@@ -443,13 +451,18 @@ class Game {
 // =====================================================================
 // 화면
 // =====================================================================
+const mapCanvas = document.createElement("canvas");
 function drawMap(m, alpha = 0.3, x1 = FIELD[0], y1 = FIELD[1], x2 = FIELD[2], y2 = FIELD[3]) {
-  const cw = (x2 - x1) / GW, ch = (y2 - y1) / GH;
+  // 칸마다 fillRect 하면 겹친 곳에 격자선이 생겨서, 작은 캔버스에 한 번 그린 뒤 늘려 붙임
+  mapCanvas.width = GW; mapCanvas.height = GH;
+  const mctx = mapCanvas.getContext("2d"), img = mctx.createImageData(GW, GH);
   for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
-    const v = m[j * GW + i]; if (!v) continue;
-    ctx.fillStyle = v > 0 ? `rgba(230,60,60,${alpha})` : `rgba(50,110,200,${alpha})`;
-    ctx.fillRect(x1 + i * cw, y1 + j * ch, cw + 0.5, ch + 0.5);
+    const v = m[j * GW + i], o = (j * GW + i) * 4; if (!v) continue;
+    img.data[o] = v > 0 ? 244 : 92; img.data[o + 1] = v > 0 ? 112 : 138; img.data[o + 2] = v > 0 ? 112 : 226; img.data[o + 3] = 255;
   }
+  mctx.putImageData(img, 0, 0);
+  ctx.save(); rrPath(x1, y1, x2, y2, 16); ctx.clip(); ctx.imageSmoothingEnabled = false; ctx.globalAlpha = Math.min(1, alpha * 1.15);
+  ctx.drawImage(mapCanvas, x1, y1, x2 - x1, y2 - y1); ctx.restore();
 }
 function drawTrain(g, scale = 1, x1 = FIELD[0], y1 = FIELD[1], x2 = FIELD[2], y2 = FIELD[3]) {
   const sx = (x2 - x1) / (FIELD[2] - FIELD[0]), sy = (y2 - y1) / (FIELD[3] - FIELD[1]);
@@ -489,7 +502,7 @@ function drawHud(g, now) {
   else text("k =", cx - 150, 52, { size: 26, color: C.GRAY });
   if (st.kind !== "ask1") for (let k = 1; k <= 5; k++) {
     const x = cx - 100 + (k - 1) * 52, on = k === g.k;
-    circle(x, 52, 21, on ? C.PURPLE : "#ffffff", on ? C.PURPLE : "#cfd4de", 2);
+    circle(x, 52, 21, on ? C.PURPLE : "#f3f4f7", null);
     text(String(k), x, 53, { size: 22, bold: true, color: on ? "#fff" : C.GRAY, shadow: false });
   }
   const msgs = {
@@ -515,7 +528,7 @@ function drawHud(g, now) {
 function drawCard(title, lines, color = C.GOLD, foot = "집게(엄지+검지) 한 번 / 클릭 / SPACE → 계속", yTop = 170, yBot = H - 60) {
   ctx.fillStyle = "rgba(238,241,246,0.65)"; ctx.fillRect(0, 0, W, H);
   panel(150, yTop, W - 150, yBot, { fill: "rgba(255,255,255,0.98)", r: 24, stroke: "rgba(0,0,0,0.1)" });
-  text(title, W / 2, yTop + 50, { size: 38, bold: true, color });
+  text(title, W / 2, yTop + 50, { size: 36, bold: true, color: C.TEXT, shadow: false });   // 제목은 먹색으로 통일
   lines.forEach(([s, c], i) => text(s, W / 2, yTop + 115 + i * 40, { size: 21, color: c }));
   if (foot) text(foot, W / 2, yBot - 35, { size: 19, color: C.CYAN });
 }
@@ -705,10 +718,7 @@ window.addEventListener("keydown", e => {
   }
 });
 
-function paintBackground() {
-  const gr = ctx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#f7f8fb"); gr.addColorStop(1, "#e9edf4");
-  ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
-}
+function paintBackground() { ctx.clearRect(0, 0, W, H); }   // 투명: 페이지 배경(연회색)이 그대로 보임
 function loop() {
   const now = performance.now() / 1000;
   const dt = prev === null ? 0 : Math.min(0.1, now - prev); prev = now;
@@ -728,8 +738,7 @@ function loop() {
       }
     }
   } else {
-    const gr = ctx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#f7f9fc"); gr.addColorStop(1, "#e3e9f2");
-    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+    paintBackground();
   }
   if (game) try {
     const cursor = condition === "hand" ? (hand ? palmCenter(hand) : null) : mouse.pos;
