@@ -155,26 +155,25 @@ export function addDataNotice(textStr, getHand = () => null) {
   ensureStyle();
   const n = document.createElement("div"); n.id = "lr-notice";
   const full = "🔒 " + textStr + " 영상은 이 컴퓨터 안에서만 처리되고 저장·전송하지 않아요.";
-  const short = "🔒 손 좌표만 사용 · 영상 저장·전송 없음";
-  n.textContent = full; n.title = full;
+  const short = "🔒 영상은 저장하지 않아요";
+  n.textContent = short; n.title = full;
+  n.style.cursor = "pointer"; n.addEventListener("click", () => openPrivacyPanel(getHand));   // 누르면 무엇을 쓰는지 확인
   document.body.appendChild(n);
   n.classList.add("full");
   setTimeout(() => { n.textContent = short; n.classList.remove("full"); }, 15000);   // 화면을 덜 가리도록 15초 뒤 줄임
-  n.addEventListener("mouseenter", () => { n.textContent = full; n.classList.add("full"); });
-  n.addEventListener("mouseleave", () => { n.textContent = short; n.classList.remove("full"); });
   const tools = document.getElementById("tools");
   if (!tools) return;
-  const mk = (label, on, act, key, tip) => {
+  const mk = (label, on, act, key, tip, handOnly) => {
     const b = document.createElement("button"); if (tip) b.title = tip;
+    if (handOnly) b.classList.add("hand-only");   // 마우스 모드에서는 숨김 (ui.css: body.mode-hand)
     const paint = () => { b.textContent = label(); b.classList.toggle("on", !!on()); };
     paint(); b.addEventListener("click", () => { act(); paint(); });
     if (key) window.addEventListener("keydown", e => { if (e.key.toLowerCase() === key && !overlayOpen() && document.getElementById("start")?.style.display === "none") { act(); paint(); } });
     return b;
   };
   tools.prepend(
-    mk(() => "🔒 무엇을 쓰나요?", () => false, () => openPrivacyPanel(getHand), null, "카메라가 무엇을 쓰고 무엇을 저장하지 않는지 확인"),
-    mk(() => "영상 숨기기", () => view.hideVideo, () => (view.hideVideo = !view.hideVideo), "v", "내 영상 숨기기 (V 키)"),
-    mk(() => "특징점", () => view.landmarks, () => (view.landmarks = !view.landmarks), "l", "손 특징점 보기 (L 키)"),
+    mk(() => "영상 숨기기", () => view.hideVideo, () => (view.hideVideo = !view.hideVideo), "v", "내 영상 숨기기 (V 키)", true),
+    mk(() => "손 점", () => view.landmarks, () => (view.landmarks = !view.landmarks), "l", "손 특징점 보기 (L 키)", true),
   );
 }
 
@@ -228,34 +227,33 @@ export function renderStart(opt) {
   el.innerHTML = `<div class="st-card">
     <a class="st-back" href="../">← 학습 활동 목록</a>
     <div class="st-head"><div class="st-emoji">${opt.emoji}</div>
-      <div><span class="st-goal">${esc(opt.goal)}</span><h1>${esc(opt.title)}</h1><p class="st-concept">${esc(opt.concept)}</p></div></div>
+      <div><span class="st-goal">${esc(opt.goal)}</span><h1>${esc(opt.title)}</h1></div></div>
     <p class="st-desc">${esc(opt.desc)}</p>
     <div class="st-row">
       <div style="flex:0 0 140px"><label for="sid">학번</label><input id="sid" placeholder="예: 10701" maxlength="10" inputmode="numeric" autocomplete="off"></div>
-      <div><label for="name">이름 <span style="font-weight:500">(기록용)</span></label><input id="name" placeholder="예: 홍길동" maxlength="20" autocomplete="off"></div>
+      <div><label for="name">이름</label><input id="name" placeholder="예: 홍길동" maxlength="20" autocomplete="off"></div>
     </div>
     <div class="st-row" id="st-gamify" ${GAMIFY ? "" : 'style="display:none"'}>
       <div><label for="nick">닉네임 (순위표에 표시)</label><input id="nick" placeholder="예: 사과킬러" maxlength="12" autocomplete="off"></div>
       <div style="flex:0 0 140px"><label for="room">반 코드</label><input id="room" placeholder="예: 1-7" maxlength="10" autocomplete="off"></div>
     </div>
-    <div class="st-label">입력 방식 <span style="font-weight:500">· 두 방식 모두 같은 활동이에요</span></div>
+    <div class="st-label">입력 방식</div>
     <div class="st-modes">
-      <button type="button" data-mode="hand">🖐  손 (웹캠)<small>${esc(opt.handHint)}</small></button>
-      <button type="button" data-mode="mouse">🖱  마우스·터치<small>${esc(opt.mouseHint)}</small></button>
+      <button type="button" data-mode="hand">🖐  손 (웹캠)</button>
+      <button type="button" data-mode="mouse">🖱  마우스·터치</button>
     </div>
     <input type="hidden" id="mode" value="mouse">
-    <p class="st-cam" id="st-cam">카메라를 확인하는 중…</p>
-    <label class="st-check" id="st-hide-row"><input type="checkbox" id="st-hide"> 내 영상 숨기기 (화면에는 손 점만 보여요)</label>
+    <p class="st-cam" id="st-cam"></p>
+    <label class="st-check" id="st-hide-row"><input type="checkbox" id="st-hide"> 내 영상 숨기기</label>
     <button id="go" class="st-go">시작하기</button>
     <p id="status"></p>
-    <div class="st-foot">🔒 영상은 이 컴퓨터 안에서만 처리돼요. 손 점 21개의 좌표만 쓰고, 영상·얼굴은 저장하거나 보내지 않아요.
-      <a href="#" id="st-privacy">무엇을 쓰는지 확인하기 →</a><br>
-      👥 짝 활동: 한 명은 조작하고, 다른 한 명은 예측·성찰 카드를 맡아 번갈아 해 보세요.</div>
+    <div class="st-foot">🔒 영상은 저장하지 않아요 · <a href="#" id="st-privacy">무엇을 쓰나요?</a></div>
   </div>`;
   const modeEl = el.querySelector("#mode"), btns = [...el.querySelectorAll(".st-modes button")];
   const setMode = m => { modeEl.value = m; btns.forEach(b => b.classList.toggle("on", b.dataset.mode === m));
     el.querySelector("#st-hide-row").style.display = m === "hand" ? "flex" : "none"; };
   btns.forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  el.querySelector("#go").addEventListener("click", () => document.body.classList.toggle("mode-hand", modeEl.value === "hand"));
   el.querySelector("#st-hide").addEventListener("change", e => (view.hideVideo = e.target.checked));
   el.querySelector("#st-privacy").addEventListener("click", e => { e.preventDefault(); openPrivacyPanel(); });
   let last = null; try { last = localStorage.getItem("mtl_mode"); } catch {}
@@ -267,10 +265,10 @@ export function renderStart(opt) {
   (async () => {
     try {
       const devs = await navigator.mediaDevices.enumerateDevices();
-      if (devs.some(d => d.kind === "videoinput")) { cam.textContent = "📷 이 기기에서 카메라를 찾았어요. 손 모드를 쓸 수 있어요."; cam.className = "st-cam ok"; if (!last) setMode("hand"); }
-      else { cam.textContent = "📷 이 기기에서 카메라를 찾지 못했어요. 마우스·터치로 같은 활동을 할 수 있어요."; cam.className = "st-cam warn";
+      if (devs.some(d => d.kind === "videoinput")) { cam.textContent = ""; cam.className = "st-cam ok"; if (!last) setMode("hand"); }
+      else { cam.textContent = "카메라가 없어요. 마우스로 해요."; cam.className = "st-cam warn";
         btns[0].disabled = true; setMode("mouse"); }
-    } catch { cam.textContent = "📷 카메라를 확인할 수 없어요. 손 모드가 안 되면 마우스·터치로 바꿔 주세요."; cam.className = "st-cam warn"; }
+    } catch { cam.textContent = ""; }
   })();
   return { setMode };
 }

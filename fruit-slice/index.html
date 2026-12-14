@@ -109,6 +109,8 @@ function panel(x1, y1, x2, y2, { fill = "#ffffff", r = 24, stroke = null, lw = 1
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
 }
 function text(s, x, y, { size = 24, color = C.TEXT, bold = false, align = "center", base = "middle", shadow = true } = {}) {
+  s = String(s).replace(/집게(\(엄지\+검지\))?( 한 번)? \/ 클릭 \/ SPACE로/g, condition === "hand" ? "집게로" : "클릭으로")
+    .replace(/집게(\(엄지\+검지\))?( 한 번)? \/ 클릭 \/ SPACE/g, condition === "hand" ? "집게" : "클릭");   // 입력 방식에 맞는 말만 보여 줌
   ctx.font = `${bold ? 700 : 400} ${size}px ${FONT}`;
   ctx.textAlign = align; ctx.textBaseline = base;
   if (shadow && condition === "hand" && !view.hideVideo) { ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fillText(s, x + 1.5, y + 1.5); }
@@ -657,7 +659,7 @@ function renderManual(g, now) {
     text(`규칙  w ← w + lr·y·x  (lr = ${MAN_LR})   →   Δw = (${m.delta.map(fmtNum).join(", ")})`, px + 18, py + 92, { size: 16, align: "left", color: C.GOLD });
     text(`검은 원 과일:  내 선 ${m.userFix ? "제 편 ✓" : "아직 반대편 ✗"}     규칙 ${m.ruleFix ? "제 편 ✓" : "아직 반대편 ✗ (한 번에 다 못 고칠 수도 있어요)"}`, px + 18, py + 122, { size: 16, align: "left" });
     text(`전체 정확도:  처음 ${Math.round(m.accBefore * 100)}%  →  내 선 ${Math.round(m.accUser * 100)}%,  규칙 ${Math.round(m.accRule * 100)}%`, px + 18, py + 150, { size: 16, align: "left" });
-    text("회색 = 처음 선,  하늘색 = 내가 옮긴 선,  노랑 = 규칙이 옮긴 선    ·    집게 / 클릭 / SPACE → 다음 라운드 (내 선에서 이어서)", W / 2, y2 - 26, { size: 16, color: C.CYAN });
+    text("회색 = 처음 선 · 하늘색 = 내 선 · 노랑 = 규칙의 선   ·   집게 / 클릭 / SPACE → 다음 라운드", W / 2, y2 - 26, { size: 16, color: C.CYAN });
   }
 }
 function render(g, now) {
@@ -731,7 +733,7 @@ function render(g, now) {
     } else drawFruits(g);
     text(`${Math.round(g.dAcc * 100)}%`, W / 2, y1 + 60, { size: 70, bold: true, color: g.dAcc >= 0.9 ? C.GREEN : C.ORANGE });
     text("선 두 개 + 영역 조합 = 신경망!", W / 2, y1 + 115, { size: 24 });
-    text("아무 곳이나 베거나 클릭 / SPACE 를 누르면 계속", W / 2, y2 - 30, { size: 19, color: C.CYAN });
+    text("집게 / 클릭 / SPACE → 계속", W / 2, y2 - 30, { size: 19, color: C.CYAN });
   }
 
   drawHud(g, now);

@@ -57,6 +57,7 @@ body.activity canvas { width: min(100vw, calc((100vh - 60px) * 1.7778)); height:
 .st-modes button:hover:not(:disabled) { background: var(--soft-2); }
 .st-modes button.on { background: #fff; box-shadow: 0 0 0 2px var(--ink), var(--shadow); }
 .st-modes button:disabled { opacity: .4; cursor: not-allowed; }
+.st-cam:empty { display: none; }
 .st-cam { margin: 10px 2px 0; font-size: 13px; color: var(--muted); }
 .st-cam.ok { color: var(--ok); } .st-cam.warn { color: var(--warn); }
 .st-check { display: flex; align-items: center; gap: 8px; margin: 10px 2px 0; font-size: 14px; color: var(--ink-2); cursor: pointer; }
@@ -66,10 +67,11 @@ body.activity canvas { width: min(100vw, calc((100vh - 60px) * 1.7778)); height:
   transition: transform .15s, box-shadow .15s; }
 .st-go:hover { transform: translateY(-1px); box-shadow: 0 14px 30px rgba(28, 33, 48, .28); }
 .st-go:disabled { opacity: .5; cursor: wait; transform: none; }
+#status:empty { display: none; }
 #status { min-height: 20px; margin: 12px 0 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; text-align: center; }
 #status button { margin-left: 6px; padding: 6px 14px; border-radius: 99px; border: 0; background: var(--soft);
   color: var(--ink); font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
-.st-foot { margin-top: 14px; padding: 14px 16px; border-radius: 18px; background: var(--soft); font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+.st-foot { margin-top: 14px; text-align: center; font-size: 13px; color: var(--muted); }
 .st-foot a { color: var(--ink); font-weight: 700; }
 
 /* ---- 활동 중 도구 막대: 아이콘 버튼 ---- */
@@ -79,3 +81,4 @@ body.activity canvas { width: min(100vw, calc((100vh - 60px) * 1.7778)); height:
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-shadow: var(--shadow); transition: transform .15s, background .15s; }
 #tools button:hover, #tools a:hover { transform: translateY(-1px); color: var(--ink); }
 #tools button.on { background: var(--ink); color: #fff; }
+body:not(.mode-hand) #tools .hand-only { display: none; }   /* 영상 숨기기·손 점은 손 모드에서만 */

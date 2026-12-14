@@ -276,6 +276,8 @@ function panel(x1, y1, x2, y2, { fill = "#ffffff", r = 24, stroke = null, lw = 1
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
 }
 function text(s, x, y, { size = 18, color = C.TEXT, bold = false, align = "left", base = "middle" } = {}) {
+  s = String(s).replace(/집게(\(엄지\+검지\))?( 한 번)? \/ 클릭 \/ SPACE로/g, condition === "hand" ? "집게로" : "클릭으로")
+    .replace(/집게(\(엄지\+검지\))?( 한 번)? \/ 클릭 \/ SPACE/g, condition === "hand" ? "집게" : "클릭");   // 입력 방식에 맞는 말만 보여 줌
   ctx.font = `${bold ? 700 : 400} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillStyle = color; ctx.fillText(s, x, y);
 }
 function seg(a, b, color, lw, dash = null) {
@@ -331,12 +333,12 @@ function drawHud(g) {
   const dx = drawStageDots(ctx, 46, 92, STAGES.length, g.stageIdx);
   text(`${g.stageIdx + 1} / ${STAGES.length}단계`, dx + 8, 92, { size: 15, color: C.GRAY });
   const msg = {
-    [S.DRAW]: g.condition === "hand" ? "두 손 검지 끝으로 선을 맞추고 1.5초 멈추기  ·  한 손이면 집게로 끌었다 떼기" : "손잡이를 끌어 선을 맞추고 '이 선으로 확정' 누르기",
-    [S.EDIT]: `도구: ${TOOLS.find(t => t[0] === g.tool)[1]}  ·  ${g.condition === "hand" ? "집게로 적용" : "클릭으로 적용"}  ·  회색 선 = 처음 데이터의 선, 검은 점 = 내가 넣은 점`,
-    [S.PRED_RESULT]: "흰 점 = 내 선의 예측, 초록 점 = 실제 판매량  ·  집게 / 클릭 / SPACE → 계속",
-    [S.COMPARE]: "노란 네모 = 컴퓨터 선의 잔차², 컴퓨터는 이 넓이의 합이 가장 작은 선을 계산해요  ·  집게 / 클릭 / SPACE → 계속",
+    [S.DRAW]: g.condition === "hand" ? "두 검지로 선을 맞추고 1.5초 멈추기" : "손잡이를 끌고 '확정' 누르기",
+    [S.EDIT]: `도구: ${TOOLS.find(t => t[0] === g.tool)[1]}  ·  회색 선 = 처음 선`,
+    [S.PRED_RESULT]: "흰 점 = 내 예측, 초록 점 = 실제  ·  집게 / 클릭 / SPACE → 계속",
+    [S.COMPARE]: "노란 네모 = 잔차²  ·  집게 / 클릭 / SPACE → 계속",
   }[g.state];
-  if (msg) text(msg, W / 2 + 120, 66, { size: msg.length > 60 ? 15 : 17, color: C.GRAY, align: "center" });
+  if (msg) text(msg, W / 2 + 120, 62, { size: 18, color: C.GRAY, align: "center" });
 }
 // 오른쪽 정보 패널: 단계마다 공개하는 수치가 늘어남 (선 → 잔차 → 오차 제곱합)
 function drawSide(g) {

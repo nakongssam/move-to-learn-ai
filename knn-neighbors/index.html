@@ -123,6 +123,8 @@ function panel(x1, y1, x2, y2, { fill = "#ffffff", r = 24, stroke = null, lw = 1
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
 }
 function text(s, x, y, { size = 24, color = C.TEXT, bold = false, align = "center", base = "middle", shadow = true } = {}) {
+  s = String(s).replace(/집게(\(엄지\+검지\))?( 한 번)? \/ 클릭 \/ SPACE로/g, condition === "hand" ? "집게로" : "클릭으로")
+    .replace(/집게(\(엄지\+검지\))?( 한 번)? \/ 클릭 \/ SPACE/g, condition === "hand" ? "집게" : "클릭");   // 입력 방식에 맞는 말만 보여 줌
   ctx.font = `${bold ? 700 : 400} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = base;
   if (shadow && condition === "hand" && !view.hideVideo) { ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fillText(s, x + 1.5, y + 1.5); }
   ctx.fillStyle = color; ctx.fillText(s, x, y);
@@ -571,8 +573,8 @@ function render(g, now, cursor) {
     const allDone = g.targets.every(t => t.revealed);
     if (s === S.ASK && inField(cursor) && (!one || allDone)) drawProbe(g, cursor, g.k);   // 1단계: 내 판단이 끝난 뒤에만 AI 탐침 공개
     if (s === S.ASK && allDone)
-      text(one ? "다 판단했어요! 판 위를 움직이며 가장 가까운 이웃을 살펴보고, 집게 / 클릭 / SPACE로 넘어가기"
-               : "다 물어봤어요! 다른 k로 '?'에 다시 가 보거나, 집게 / 클릭 / SPACE로 넘어가기", W / 2, y2 - 28, { size: 19, color: C.CYAN });
+      text(one ? "다 판단했어요! 이웃을 살펴본 뒤 집게 / 클릭 / SPACE로 넘어가기"
+               : "다 물어봤어요! 다른 k로 다시 해 보거나 집게 / 클릭 / SPACE로 넘어가기", W / 2, y2 - 28, { size: 19, color: C.CYAN });
   } else if (s === S.PAINT1 || s === S.PAINT5) {
     drawMap(g.painted, 0.35);
     drawTrain(g);
