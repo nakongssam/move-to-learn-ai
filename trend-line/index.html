@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>경향선으로 예측하기</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  경향선으로 예측하기 (선형 회귀)
+  정보 교과: 인공지능 — 경향선으로 값 예측, 잔차, 오차 제곱합, 최소제곱선, 이상치의 영향
+  AI융합교육대학원 박사과정 김한나
+
+  제스처 일치성(gestural congruency):
+    - 두 손 검지 끝을 잇는 선 = 회귀선 (팔을 기울이면 기울기, 올리고 내리면 절편이 바뀜)
+    - 한 손만 쓸 때: 엄지·검지를 붙인 채 끌었다 떼면 선이 그어짐 (손동작 부담을 줄인 대체 방식)
+  입력 방식: 손(웹캠) / 마우스·터치(선 끝의 손잡이 끌기) → 기록에 condition으로 저장
+-->
+<link rel="stylesheet" href="../common/ui.css?v=1">
+</head>
+<body class="activity">
+<div id="wrap"><canvas id="c" width="1280" height="720"></canvas></div>
+<video id="v" playsinline muted style="display:none"></video>
+<div id="start"></div>
+<div id="tools"><a href="../">🏠 홈</a><button id="csv">기록 CSV 저장</button></div>
+
+<script type="module">
+import { sendToSheet } from "../common/sheet.js?v=3";
+import { askChoice, askReflection, drawLandmarks, drawReadout, addDataNotice, overlayOpen,
+         renderStart, offerMouseFallback, openPrivacyPanel, drawStageDots, view } from "../common/learn.js?v=2";
+renderStart({ emoji: "📈", goal: "예측하기", title: "경향선으로 예측하기",
+  concept: "1단계부터 차례로 열려요: 선 긋기 → 잔차 → 오차 제곱합 → 이상치",
+  desc: "기온이 오르면 아이스크림이 얼마나 팔릴까요? 점들의 경향을 따라 선을 그어 새 날의 판매량을 예측하고, 내 선이 얼마나 벗어났는지 재며 컴퓨터가 찾은 선과 비교해요.",
+  handHint: "두 손 검지 끝을 잇는 선이 경향선이 돼요 (한 손: 집게로 끌기)", mouseHint: "선 양 끝의 손잡이를 끌어요" });
+const GAME_ID = "trend";
+// =====================================================================
+// 설정
+// =====================================================================
+const MP_VER = "0.10.14";
+const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
+const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const W = 1280, H = 720;
+const PLOT = [130, 150, W - 290, H - 116];          // 그래프 영역(px)
+const XR = [5, 40], YR = [0, 260];                  // 기온(°C), 판매량(개)
+const HOLD_TIME = 1.5, HOLD_MOVE = 14;              // 두 손: 이 시간 동안 거의 안 움직이면 확정
+const TOOL_DWELL = 0.6;
+const STAGES = [
+  { name: "1단계", title: "선으로 예측하기", kind: "predict" },
+  { name: "2단계", title: "얼마나 벗어났나: 잔차", kind: "residual" },
+  { name: "3단계", title: "내 선과 컴퓨터의 선", kind: "compare" },
+  { name: "4단계", title: "이상한 날이 끼면?", kind: "outlier" },
+];
+const C = { TEXT: "#1f2330", GRAY: "#6b7080", LINE: "#e3e6ee", ACC: "#6b4fd6", ACC_SOFT: "#f1edff", ME: "#0b8fcf",
+  PC: "#d99a00", RED: "#e0483b", GREEN: "#1f9d57", DOT: "#e8790c", WHITE: "#ffffff" };
+const FONT = '"Pretendard","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif';
+const HAND_CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const INTRO = {
+  predict: ["점 하나 = 어느 하루 (가로: 기온, 세로: 아이스크림 판매량)",
+            "점들이 모인 방향을 따라 선을 하나 그어 보세요.",
+            "손: 두 손 검지 끝을 잇는 선이 그어져요. 1.5초 멈추면 확정  /  한 손: 집게로 끌었다 떼기",
+            "마우스: 선 양 끝 손잡이를 끌고 '이 선으로 확정'을 누르기",
+            "확정하면 처음 보는 두 날의 판매량을 내 선으로 예측해요."],
+  residual: ["이번엔 점마다 선까지의 세로 거리(잔차)가 보여요.",
+             "잔차가 모두 작아지도록 선을 옮겨 보세요. 잔차 길이의 합이 바로바로 바뀌어요.",
+             "선의 식 y = a·x + b 도 함께 보여 줘요."],
+  compare: ["잔차를 제곱해 모두 더한 값 = 오차 제곱합. 네모의 넓이로 보여 줘요.",
+            "오차 제곱합이 가장 작은 선을 찾아 확정하세요.",
+            "그다음 컴퓨터가 계산한 선(최소제곱선)과 같은 기준으로 비교해요."],
+  outlier: ["이제 내가 데이터를 바꿔요. 오른쪽 도구에서 '점 넣기'나 '점 지우기'를 고르고",
+            "그래프 위에서 집게(엄지+검지)를 붙였다 떼면 적용돼요. (마우스: 클릭)",
+            "판매량이 아주 이상한 날(이상치)을 넣으면 컴퓨터의 선이 어떻게 바뀌는지 보세요.",
+            "다 했으면 '✓ 다 했어요'를 고르세요."],
+};
+const INSIGHT = [
+  ["점들의 경향을 나타내는 선으로 새 값을 예측하는 것 = 선형 회귀", "Q. 어떤 선이 '좋은 선'일까요?"],
+  ["잔차 = 실제 값 − 선이 예측한 값. 잔차가 작을수록 선이 데이터를 잘 따라가요.", "Q. 잔차를 그냥 더하면 + 와 − 가 지워져요. 어떻게 해야 할까요?"],
+  ["오차 제곱합이 가장 작은 선 = 최소제곱선. 컴퓨터는 이 기준으로 선을 계산해요.", "Q. 내 눈으로 그은 선과 계산한 선은 왜 비슷했을까요(또는 달랐을까요)?"],
+  ["제곱 때문에 멀리 떨어진 점 하나가 선을 크게 끌어당겨요 = 이상치의 영향", "Q. 실제 데이터에 이상한 값이 섞이면 예측은 어떻게 될까요?"],
+];
+const REFLECT = [
+  ["새 날의 판매량을 예측할 때 내 선이 잘 맞았나요? 무엇을 보고 선을 그었나요?"],
+  ["잔차를 줄이려고 선을 어떻게 움직였나요? 한쪽 점을 맞추면 다른 쪽은 어떻게 되었나요?"],
+  ["내 선과 컴퓨터의 선은 얼마나 달랐나요? 내 예측과 결과가 같았나요?"],
+  ["이상한 날 하나를 넣었을 때 선은 어떻게 바뀌었나요?", "실제 AI가 이상한 데이터로 학습하면 어떤 일이 생길까요?"],
+];
+const TOOLS = [["add", "＋ 점 넣기"], ["erase", "🗑 점 지우기"], ["done", "✓ 다 했어요"]];
+
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+
+// =====================================================================
+// 좌표 변환 / 수학
+// =====================================================================
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const toPx = (x, y) => [PLOT[0] + (x - XR[0]) / (XR[1] - XR[0]) * (PLOT[2] - PLOT[0]), PLOT[3] - (y - YR[0]) / (YR[1] - YR[0]) * (PLOT[3] - PLOT[1])];
+const toData = p => [XR[0] + (p[0] - PLOT[0]) / (PLOT[2] - PLOT[0]) * (XR[1] - XR[0]), YR[0] + (PLOT[3] - p[1]) / (PLOT[3] - PLOT[1]) * (YR[1] - YR[0])];
+const inPlot = p => p && p[0] >= PLOT[0] && p[0] <= PLOT[2] && p[1] >= PLOT[1] && p[1] <= PLOT[3];
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const toolRect = i => [W - 260, PLOT[1] + 210 + i * 60, W - 30, PLOT[1] + 258 + i * 60];
+const inRect = (p, r) => p && p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3];
+function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+
+// 화면의 두 점(px) → 데이터 단위의 직선 y = a·x + b
+function lineFromPx(p1, p2) {
+  const d1 = toData(p1), d2 = toData(p2);
+  if (Math.abs(d2[0] - d1[0]) < 0.3) return null;   // 거의 수직이면 함수가 아님
+  const a = (d2[1] - d1[1]) / (d2[0] - d1[0]);
+  return { a, b: d1[1] - a * d1[0] };
+}
+const yhat = (L, x) => L.a * x + L.b;
+const residuals = (L, pts) => pts.map(p => p.y - yhat(L, p.x));
+const sse = (L, pts) => residuals(L, pts).reduce((s, r) => s + r * r, 0);
+const sae = (L, pts) => residuals(L, pts).reduce((s, r) => s + Math.abs(r), 0);
+function leastSquares(pts) {
+  const n = pts.length; if (n < 2) return null;
+  const mx = pts.reduce((s, p) => s + p.x, 0) / n, my = pts.reduce((s, p) => s + p.y, 0) / n;
+  let sxy = 0, sxx = 0; for (const p of pts) { sxy += (p.x - mx) * (p.y - my); sxx += (p.x - mx) ** 2; }
+  if (sxx < 1e-9) return null;
+  const a = sxy / sxx; return { a, b: my - a * mx };
+}
+const fmtLine = L => `y = ${L.a.toFixed(1)}·x ${L.b >= 0 ? "+" : "−"} ${Math.abs(L.b).toFixed(0)}`;
+const fmtInt = v => Math.round(v).toLocaleString("ko-KR");
+
+function genData(n) {
+  const a = 5.5 + Math.random() * 2, b = -25 + Math.random() * 20, pts = [];
+  for (let i = 0; i < n; i++) {
+    const x = 10 + 25 * (i + Math.random() * 0.8) / n;
+    pts.push({ x: +x.toFixed(1), y: clamp(a * x + b + gauss() * 16, 5, 250) });
+  }
+  return { pts, truth: { a, b } };
+}
+
+// =====================================================================
+// 학습 활동 상태
+// =====================================================================
+const S = { INTRO: 1, DRAW: 2, PRED_RESULT: 3, COMPARE: 4, EDIT: 5, STAGE_END: 6, FINAL: 7, PREDICT: 8, REFLECT: 9 };
+const now_ = () => performance.now() / 1000;
+
+class Activity {
+  constructor(player, condition, now) {
+    this.player = player; this.condition = condition; this.stageIdx = 0; this.logs = [];
+    this.startStage(now);
+  }
+  get st() { return STAGES[this.stageIdx]; }
+  setState(s, now) { this.state = s; this.tState = now; }
+  startStage(now) {
+    const d = genData(14); this.pts = d.pts; this.truth = d.truth;
+    this.p1 = toPx(12, 40); this.p2 = toPx(36, 120);     // 처음 선: 일부러 덜 맞게
+    this.line = lineFromPx(this.p1, this.p2); this.myLine = null; this.pred = null; this.hold = null;
+    this.newDays = null; this.tool = "add"; this.toolHover = [0, 0, 0]; this.edits = 0; this.baseLS = null;
+    this.setState(S.INTRO, now);
+  }
+  canContinue(now) { return now - this.tState > 0.8; }
+  // 선 바꾸기 (손·마우스 공통)
+  setLine(p1, p2) {
+    const L = lineFromPx(p1, p2); if (!L) return;
+    this.p1 = p1; this.p2 = p2; this.line = L;
+  }
+  confirm(now) {
+    if (this.state !== S.DRAW || !this.line) return;
+    this.myLine = { ...this.line };
+    const k = this.st.kind;
+    if (k === "predict") {
+      // 처음 보는 두 날: 실제 값은 같은 경향에서 새로 뽑음
+      this.newDays = [14, 33].map(x => ({ x, y: clamp(this.truth.a * x + this.truth.b + gauss() * 12, 5, 250) }))
+        .map(d => ({ ...d, mine: yhat(this.myLine, d.x) }));
+      this.log("predict", { line: fmtLine(this.myLine), days: this.newDays.map(d => ({ x: d.x, actual: Math.round(d.y), mine: Math.round(d.mine) })) });
+      this.setState(S.PRED_RESULT, now);
+    } else if (k === "residual") {
+      this.log("residual", { line: fmtLine(this.myLine), sum_abs_residual: Math.round(sae(this.myLine, this.pts)) });
+      this.endStage(now);
+    } else if (k === "compare") {
+      this.ls = leastSquares(this.pts);
+      this.log("compare", { line: fmtLine(this.myLine), sse_mine: Math.round(sse(this.myLine, this.pts)),
+        ls_line: fmtLine(this.ls), sse_ls: Math.round(sse(this.ls, this.pts)), prediction: this.pred });
+      this.setState(S.COMPARE, now);
+    }
+  }
+  advance(now) {
+    switch (this.state) {
+      case S.INTRO: {
+        const k = this.st.kind;
+        if (k === "compare") this.predictThen("내가 그은 선과 컴퓨터가 계산한 선 가운데 오차 제곱합이 더 작은 쪽은?",
+          ["내 선", "컴퓨터의 선", "거의 같다"], () => this.setState(S.DRAW, now_()));
+        else if (k === "outlier") this.predictThen("판매량이 아주 큰 날 하나를 넣으면 컴퓨터의 선은 어떻게 될까요?",
+          ["크게 기운다", "조금 움직인다", "그대로다"], () => { this.baseLS = leastSquares(this.pts); this.setState(S.EDIT, now_()); });
+        else this.setState(S.DRAW, now);
+        break; }
+      case S.PRED_RESULT: case S.COMPARE: this.endStage(now); break;
+      case S.STAGE_END: this.reflect(); break;
+    }
+  }
+  click(now, p) {
+    if (overlayOpen()) return;
+    if (this.state === S.EDIT) {
+      const ti = TOOLS.findIndex((_, i) => inRect(p, toolRect(i)));
+      if (ti >= 0) this.pickTool(TOOLS[ti][0], now); else this.applyTool(p, now);
+    } else if (this.state === S.DRAW) {
+      if (inRect(p, confirmRect())) this.confirm(now);
+    } else if (this.canContinue(now)) this.advance(now);
+  }
+  predictThen(question, options, then) {
+    this.setState(S.PREDICT, now_());
+    askChoice({ question, options }).then(r => { this.pred = r.choice; this.log("prediction", { prediction: r.choice }); then(); });
+  }
+  reflect() {
+    this.setState(S.REFLECT, now_());
+    askReflection({ title: `${this.st.name}을 마치며`, prompts: REFLECT[this.stageIdx] }).then(r => {
+      this.log("reflection", { answers: r.answers, talked: r.talked });
+      if (this.stageIdx < STAGES.length - 1) { this.stageIdx++; this.startStage(now_()); } else this.setState(S.FINAL, now_());
+    });
+  }
+  endStage(now) { this.setState(S.STAGE_END, now); }
+  // 4단계: 데이터 편집
+  applyTool(p, now) {
+    if (!inPlot(p)) return;
+    if (this.tool === "add") { const d = toData(p); this.pts.push({ x: +d[0].toFixed(1), y: clamp(d[1], 0, YR[1]), mine: true }); }
+    else {
+      let bi = -1, bd = 30; this.pts.forEach((q, i) => { const d = dist(toPx(q.x, q.y), p); if (d < bd) { bd = d; bi = i; } });
+      if (bi < 0) return; this.pts.splice(bi, 1);
+    }
+    this.edits++;
+    const L = leastSquares(this.pts);
+    this.log("edit", { tool: this.tool, n: this.pts.length, ls_line: L ? fmtLine(L) : "", sse_ls: L ? Math.round(sse(L, this.pts)) : null });
+  }
+  pickTool(name, now) {
+    if (name !== "done") { this.tool = name; return; }
+    const L = leastSquares(this.pts);
+    this.final = { before: this.baseLS, after: L };
+    this.log("edit_done", { edits: this.edits, before: this.baseLS ? fmtLine(this.baseLS) : "", after: L ? fmtLine(L) : "" });
+    this.endStage(now);
+  }
+  // 손: 두 손 검지 끝 = 선의 두 끝 / 한 손 = 집게 끌기
+  handInput(hands, pinchEv, now) {
+    if (this.state === S.DRAW) {
+      if (hands.length >= 2) {
+        const a = hands[0][8], b = hands[1][8], [l, r] = a[0] < b[0] ? [a, b] : [b, a];
+        this.setLine(l, r);
+        if (!this.hold || dist(this.hold.l, l) > HOLD_MOVE || dist(this.hold.r, r) > HOLD_MOVE) this.hold = { l, r, t: now };
+        else if (now - this.hold.t >= HOLD_TIME) { this.hold = null; this.confirm(now); }
+      } else {
+        this.hold = null;
+        if (pinchEv && pinchEv.line) { this.setLine(...(pinchEv.line[0][0] < pinchEv.line[1][0] ? pinchEv.line : [pinchEv.line[1], pinchEv.line[0]])); this.confirm(now); }
+      }
+    } else if (this.state === S.EDIT && hands.length) {
+      const cur = hands[0][8];
+      TOOLS.forEach(([name], i) => {
+        this.toolHover[i] = inRect(cur, toolRect(i)) ? this.toolHover[i] + 1 / 30 : 0;
+        if (this.toolHover[i] >= TOOL_DWELL) { this.toolHover[i] = -10; this.pickTool(name, now); }
+      });
+      if (pinchEv && pinchEv.click) this.applyTool(pinchEv.at, now);
+    } else if (pinchEv && pinchEv.click && this.canContinue(now)) this.advance(now);
+  }
+  log(event, data) {
+    const row = { time: new Date().toLocaleString("sv-SE"), student_id: this.studentId || "", name: this.studentName || "",
+      condition: this.condition, stage: this.st.name, event, detail: JSON.stringify(data) };
+    this.logs.push(row);
+    sendToSheet({ kind: "log", game: GAME_ID, row });
+  }
+}
+const confirmRect = () => [W - 260, PLOT[3] - 30, W - 30, PLOT[3] + 34];
+
+// =====================================================================
+// 그리기
+// =====================================================================
+function rr(x1, y1, x2, y2, r) { ctx.beginPath(); ctx.roundRect(x1, y1, x2 - x1, y2 - y1, r); }
+function panel(x1, y1, x2, y2, { fill = "rgba(255,255,255,0.94)", r = 16, stroke = "rgba(30,40,70,0.08)", lw = 1 } = {}) {
+  rr(x1, y1, x2, y2, r); ctx.fillStyle = fill; ctx.fill(); if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+}
+function text(s, x, y, { size = 18, color = C.TEXT, bold = false, align = "left", base = "middle" } = {}) {
+  ctx.font = `${bold ? 700 : 400} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillStyle = color; ctx.fillText(s, x, y);
+}
+function seg(a, b, color, lw, dash = null) {
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = "round";
+  if (dash) ctx.setLineDash(dash); ctx.stroke(); ctx.setLineDash([]);
+}
+function dot(p, r, fill, stroke = C.WHITE, lw = 2) { ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); } }
+
+function drawAxes() {
+  const [x1, y1, x2, y2] = PLOT;
+  panel(x1 - 70, y1 - 20, x2 + 20, y2 + 56, { fill: "rgba(255,255,255,0.88)" });
+  ctx.save(); ctx.beginPath(); ctx.rect(x1, y1, x2 - x1, y2 - y1); ctx.clip();
+  for (let x = 10; x <= XR[1]; x += 5) seg(toPx(x, YR[0]), toPx(x, YR[1]), "#eef0f5", 1);
+  for (let y = 50; y <= YR[1]; y += 50) seg(toPx(XR[0], y), toPx(XR[1], y), "#eef0f5", 1);
+  ctx.restore();
+  seg([x1, y2], [x2, y2], "#9aa0ad", 1.5); seg([x1, y1], [x1, y2], "#9aa0ad", 1.5);
+  for (let x = 10; x <= XR[1]; x += 5) text(`${x}`, toPx(x, 0)[0], y2 + 16, { size: 13, color: C.GRAY, align: "center" });
+  for (let y = 0; y <= YR[1]; y += 50) text(`${y}`, x1 - 10, toPx(XR[0], y)[1], { size: 13, color: C.GRAY, align: "right" });
+  text("기온 (°C)", (x1 + x2) / 2, y2 + 40, { size: 14, color: C.GRAY, align: "center" });
+  ctx.save(); ctx.translate(x1 - 52, (y1 + y2) / 2); ctx.rotate(-Math.PI / 2); text("아이스크림 판매량 (개)", 0, 0, { size: 14, color: C.GRAY, align: "center" }); ctx.restore();
+}
+function linePts(L) { const a = toPx(XR[0], yhat(L, XR[0])), b = toPx(XR[1], yhat(L, XR[1])); return [a, b]; }
+function drawLine(L, color, lw = 4, label = null, at = XR[1] - 2) {
+  if (!L) return;
+  ctx.save(); ctx.beginPath(); ctx.rect(PLOT[0], PLOT[1], PLOT[2] - PLOT[0], PLOT[3] - PLOT[1]); ctx.clip();
+  const [a, b] = linePts(L); seg(a, b, "rgba(255,255,255,0.9)", lw + 4); seg(a, b, color, lw); ctx.restore();
+  if (label) {
+    const x = at, p = toPx(x, clamp(yhat(L, x), YR[0] + 8, YR[1] - 8));
+    ctx.font = `700 14px ${FONT}`; const w = ctx.measureText(label).width + 16;
+    panel(p[0] - w, p[1] - 30, p[0], p[1] - 8, { fill: "#fff", r: 8, stroke: color, lw: 1.5 });
+    text(label, p[0] - w / 2, p[1] - 19, { size: 14, bold: true, color, align: "center" });
+  }
+}
+function drawPoints(pts, color = C.DOT) { for (const q of pts) dot(toPx(q.x, q.y), q.mine ? 8 : 7, q.mine ? C.ACC : color); }
+function drawResiduals(L, pts, squares = false, color = C.RED) {
+  ctx.save(); ctx.beginPath(); ctx.rect(PLOT[0], PLOT[1], PLOT[2] - PLOT[0], PLOT[3] - PLOT[1]); ctx.clip();
+  for (const q of pts) {
+    const a = toPx(q.x, q.y), b = toPx(q.x, yhat(L, q.x));
+    if (squares) {   // 잔차를 한 변으로 하는 네모 (넓이 = 잔차²)
+      const s = Math.abs(b[1] - a[1]), dir = b[1] > a[1] ? 1 : -1;
+      ctx.fillStyle = color === C.RED ? "rgba(224,72,59,0.12)" : "rgba(217,154,0,0.14)";
+      ctx.fillRect(a[0], Math.min(a[1], b[1]), s * (q.x < (XR[0] + XR[1]) / 2 ? 1 : -1), s);
+      void dir;
+    }
+    seg(a, b, color, 2, [5, 4]);
+  }
+  ctx.restore();
+}
+function drawHandles(g) { for (const p of [g.p1, g.p2]) { dot(p, 13, "#fff", C.ME, 3); dot(p, 4, C.ME, null); } }
+function drawHud(g) {
+  panel(20, 12, W - 20, 120, { r: 18 });
+  text(g.st.title, 45, 50, { size: 27, bold: true });
+  const dx = drawStageDots(ctx, 46, 92, STAGES.length, g.stageIdx);
+  text(`${g.stageIdx + 1} / ${STAGES.length}단계`, dx + 8, 92, { size: 15, color: C.GRAY });
+  const msg = {
+    [S.DRAW]: g.condition === "hand" ? "두 손 검지 끝으로 선을 맞추고 1.5초 멈추기  ·  한 손이면 집게로 끌었다 떼기" : "손잡이를 끌어 선을 맞추고 '이 선으로 확정' 누르기",
+    [S.EDIT]: `도구: ${TOOLS.find(t => t[0] === g.tool)[1]}  ·  ${g.condition === "hand" ? "집게로 적용" : "클릭으로 적용"}  ·  회색 선 = 처음 데이터의 선, 보라 점 = 내가 넣은 점`,
+    [S.PRED_RESULT]: "흰 점 = 내 선의 예측, 초록 점 = 실제 판매량  ·  집게 / 클릭 / SPACE → 계속",
+    [S.COMPARE]: "노란 네모 = 컴퓨터 선의 잔차², 컴퓨터는 이 넓이의 합이 가장 작은 선을 계산해요  ·  집게 / 클릭 / SPACE → 계속",
+  }[g.state];
+  if (msg) text(msg, W / 2 + 120, 66, { size: msg.length > 60 ? 15 : 17, color: C.GRAY, align: "center" });
+}
+// 오른쪽 정보 패널: 단계마다 공개하는 수치가 늘어남 (선 → 잔차 → 오차 제곱합)
+function drawSide(g) {
+  const x = W - 260, y = PLOT[1] - 20;
+  panel(x, y, W - 30, y + 200);
+  const k = g.st.kind, L = g.state === S.EDIT ? leastSquares(g.pts) : g.line;
+  text(g.state === S.EDIT ? "컴퓨터의 선 (최소제곱선)" : "내 선", x + 16, y + 26, { size: 15, bold: true, color: g.state === S.EDIT ? C.PC : C.ME });
+  if (!L) return;
+  if (k === "predict") {
+    text("점들의 경향을 따라", x + 16, y + 62, { size: 15, color: C.GRAY });
+    text("선을 그어 보세요.", x + 16, y + 86, { size: 15, color: C.GRAY });
+    text(`데이터 ${g.pts.length}일`, x + 16, y + 130, { size: 15, color: C.GRAY });
+    return;
+  }
+  text(fmtLine(L), x + 16, y + 60, { size: 18, bold: true });
+  text(`기울기 a: 1°C 오를 때 ${L.a.toFixed(1)}개`, x + 16, y + 88, { size: 13.5, color: C.GRAY });
+  if (k === "residual") {
+    text("잔차 길이의 합", x + 16, y + 128, { size: 14, color: C.GRAY });
+    text(`${fmtInt(sae(L, g.pts))} 개`, x + 16, y + 158, { size: 24, bold: true, color: C.RED });
+  } else {
+    text("오차 제곱합", x + 16, y + 128, { size: 14, color: C.GRAY });
+    text(`${fmtInt(sse(L, g.pts))}`, x + 16, y + 158, { size: 24, bold: true, color: C.RED });
+    text(`데이터 ${g.pts.length}개`, x + 140, y + 158, { size: 13, color: C.GRAY });
+  }
+}
+function drawCard(title, lines, foot = "집게 한 번 / 클릭 / SPACE → 계속") {
+  ctx.fillStyle = "rgba(243,244,248,0.7)"; ctx.fillRect(0, 0, W, H);
+  const y1 = 150, y2 = y1 + 140 + lines.length * 36;
+  panel(190, y1, W - 190, y2, { fill: "#fff", r: 22 });
+  text(title, W / 2, y1 + 50, { size: 32, bold: true, color: C.ACC, align: "center" });
+  lines.forEach(([s, c], i) => text(s, W / 2, y1 + 104 + i * 36, { size: 19, color: c || C.TEXT, align: "center" }));
+  text(foot, W / 2, y2 - 28, { size: 16, color: C.GRAY, align: "center" });
+}
+function render(g, now) {
+  drawAxes();
+  const s = g.state, k = g.st.kind;
+  if (s === S.DRAW) {
+    if (k === "residual") drawResiduals(g.line, g.pts);
+    if (k === "compare") drawResiduals(g.line, g.pts, true);
+    drawPoints(g.pts);
+    drawLine(g.line, C.ME, 4);
+    drawHandles(g);
+    if (g.hold) {   // 두 손 멈춤 진행
+      const prog = Math.min(1, (now - g.hold.t) / HOLD_TIME), c = [(g.p1[0] + g.p2[0]) / 2, (g.p1[1] + g.p2[1]) / 2];
+      ctx.beginPath(); ctx.arc(c[0], c[1], 24, -Math.PI / 2, -Math.PI / 2 + prog * 2 * Math.PI); ctx.strokeStyle = C.ACC; ctx.lineWidth = 6; ctx.stroke();
+    }
+    const r = confirmRect(); panel(...r, { fill: C.ACC, r: 12, stroke: null });
+    text("이 선으로 확정", (r[0] + r[2]) / 2, (r[1] + r[3]) / 2, { size: 18, bold: true, color: "#fff", align: "center" });
+  } else if (s === S.PRED_RESULT) {
+    drawPoints(g.pts); drawLine(g.myLine, C.ME, 4, "내 선", XR[0] + 7);
+    for (const d of g.newDays) {
+      const pm = toPx(d.x, d.mine), pa = toPx(d.x, d.y);
+      seg(pm, pa, C.RED, 2.5, [5, 4]); dot(pm, 9, "#fff", C.ME, 3); dot(pa, 9, C.GREEN);
+      const err = Math.round(d.y - d.mine);
+      ctx.font = `700 14px ${FONT}`;
+      const lab = `${d.x}°C: 내 예측 ${fmtInt(d.mine)}개 · 실제 ${fmtInt(d.y)}개 (차이 ${err >= 0 ? "+" : "−"}${Math.abs(err)})`;
+      const w = ctx.measureText(lab).width + 18, lx = clamp(pa[0] - w / 2, PLOT[0], PLOT[2] - w), ly = Math.min(pa[1], pm[1]) - 40;
+      panel(lx, ly, lx + w, ly + 26, { fill: "#fff", r: 8, stroke: C.LINE });
+      text(lab, lx + w / 2, ly + 13, { size: 14, bold: true, align: "center" });
+    }
+    const avg = g.newDays.reduce((s2, d) => s2 + Math.abs(d.y - d.mine), 0) / g.newDays.length;
+    panel(W - 260, PLOT[1] - 20, W - 30, PLOT[1] + 180);
+    text("처음 보는 두 날", W - 244, PLOT[1] + 6, { size: 15, bold: true });
+    text("흰 점 = 내 선의 예측", W - 244, PLOT[1] + 40, { size: 14, color: C.ME });
+    text("초록 점 = 실제 판매량", W - 244, PLOT[1] + 64, { size: 14, color: C.GREEN });
+    text(`평균 차이 ${fmtInt(avg)}개`, W - 244, PLOT[1] + 104, { size: 20, bold: true, color: C.RED });
+    text(avg < 20 ? "경향을 잘 따라간 선이에요." : "선이 점들의 가운데를 지나는지 확인해 보세요.", W - 244, PLOT[1] + 140, { size: 13, color: C.GRAY });
+  } else if (s === S.COMPARE) {
+    drawResiduals(g.ls, g.pts, true, C.PC);
+    drawPoints(g.pts); drawLine(g.myLine, C.ME, 4, "내 선", XR[0] + 7); drawLine(g.ls, C.PC, 4, "컴퓨터", XR[1] - 2);
+    const m = sse(g.myLine, g.pts), c = sse(g.ls, g.pts), ratio = m / c;
+    const actual = ratio < 1.05 ? "거의 같다" : "컴퓨터의 선";
+    panel(W - 260, PLOT[1] - 20, W - 30, PLOT[1] + 260);
+    text("오차 제곱합 비교", W - 244, PLOT[1] + 6, { size: 15, bold: true });
+    const bw = 200, mx = Math.max(m, c);
+    for (const [lab, v, col, yy] of [["내 선", m, C.ME, 50], ["컴퓨터", c, C.PC, 110]]) {
+      text(`${lab}  ${fmtInt(v)}`, W - 244, PLOT[1] + yy, { size: 15, bold: true, color: col });
+      panel(W - 244, PLOT[1] + yy + 14, W - 244 + bw, PLOT[1] + yy + 28, { fill: "#eef0f5", r: 7, stroke: null });
+      panel(W - 244, PLOT[1] + yy + 14, W - 244 + Math.max(14, bw * v / mx), PLOT[1] + yy + 28, { fill: col, r: 7, stroke: null });
+    }
+    text(fmtLine(g.myLine), W - 244, PLOT[1] + 168, { size: 14, color: C.ME });
+    text(fmtLine(g.ls), W - 244, PLOT[1] + 192, { size: 14, color: C.PC });
+    text(`내 예측: ${g.pred}`, W - 244, PLOT[1] + 222, { size: 13.5, color: g.pred === actual ? C.GREEN : C.GRAY });
+    text(`결과: ${actual}`, W - 244, PLOT[1] + 242, { size: 13.5, bold: true });
+  } else if (s === S.EDIT) {
+    const L = leastSquares(g.pts);
+    if (g.baseLS) drawLine(g.baseLS, "#b8bcc8", 3);
+    if (L) { drawResiduals(L, g.pts, true, C.PC); drawLine(L, C.PC, 4, "컴퓨터의 선"); }
+    drawPoints(g.pts);
+    TOOLS.forEach(([name, label], i) => {
+      const r = toolRect(i), on = g.tool === name;
+      panel(...r, { fill: on ? C.ACC_SOFT : "#fff", r: 12, stroke: on ? C.ACC : "#cfd4de", lw: on ? 2.5 : 1 });
+      text(label, (r[0] + r[2]) / 2, (r[1] + r[3]) / 2, { size: 16, bold: on, align: "center" });
+      if (g.toolHover[i] > 0) { ctx.fillStyle = "rgba(107,79,214,0.3)"; ctx.fillRect(r[0] + 6, r[3] - 5, (r[2] - r[0] - 12) * Math.min(1, g.toolHover[i] / TOOL_DWELL), 4); }
+    });
+  } else {
+    drawPoints(g.pts);
+  }
+  if (s === S.DRAW || s === S.EDIT) drawSide(g);
+  drawHud(g);
+  if (s === S.INTRO) drawCard(`${g.st.name}: ${g.st.title}`, INTRO[g.st.kind].map(t => [t]));
+  else if (s === S.STAGE_END) {
+    const lines = [];
+    if (g.st.kind === "outlier" && g.final && g.final.before && g.final.after)
+      lines.push([`처음 선: ${fmtLine(g.final.before)}  →  바뀐 선: ${fmtLine(g.final.after)}    (내 예측: ${g.pred})`]);
+    lines.push(["", ""]); for (const t of INSIGHT[g.stageIdx]) lines.push([t, C.ACC]);
+    drawCard(`${g.st.name} 완료`, lines, "집게 한 번 / 클릭 / SPACE → 성찰하고 다음 단계로");
+  } else if (s === S.FINAL) {
+    drawCard("모든 단계 완료", [["오늘 내가 발견한 것"], ["", ""],
+      ["1. 데이터의 경향을 나타내는 선으로 처음 보는 값을 예측할 수 있다 (선형 회귀).", C.ACC],
+      ["2. 잔차 = 실제 − 예측. 잔차를 제곱해 더한 값이 가장 작은 선이 최소제곱선이다.", C.ACC],
+      ["3. 멀리 떨어진 점(이상치) 하나가 선을 크게 바꿀 수 있다.", C.ACC]], "'기록 CSV 저장' 버튼으로 기록 내려받기");
+  }
+}
+
+// =====================================================================
+// 입력: 손(웹캠) / 마우스·터치
+// =====================================================================
+const video = document.getElementById("v");
+let game = null, condition = "mouse", landmarker = null, hands = [], hand = null, lastVideoTime = -1;
+const pinch = { on: false, start: null, last: null };
+function pinchUpdate(pts) {   // 한 손 집게: 붙였다 떼면 click 또는 선
+  const palm = dist(pts[0], pts[9]) || 1, d = dist(pts[4], pts[8]) / palm, p = [(pts[4][0] + pts[8][0]) / 2, (pts[4][1] + pts[8][1]) / 2];
+  if (!pinch.on && d < 0.3) { pinch.on = true; pinch.start = p; pinch.last = p; return null; }
+  if (pinch.on && d > 0.45) { pinch.on = false; return dist(pinch.start, pinch.last) > 140 ? { line: [pinch.start, pinch.last] } : { click: true, at: p }; }
+  if (pinch.on) pinch.last = p;
+  return null;
+}
+const drag = { which: null };
+function canvasPoint(e) { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+canvas.addEventListener("pointerdown", e => {
+  if (!game || overlayOpen()) return;
+  const p = canvasPoint(e), now = now_();
+  if (game.state === S.DRAW) {
+    if (dist(p, game.p1) < 26) drag.which = "p1"; else if (dist(p, game.p2) < 26) drag.which = "p2";
+    else if (inRect(p, confirmRect())) game.confirm(now);
+    else if (inPlot(p)) { drag.which = "new"; drag.start = p; }
+    if (drag.which) canvas.setPointerCapture(e.pointerId);
+  } else game.click(now, p);
+});
+canvas.addEventListener("pointermove", e => {
+  if (!game || !drag.which) return;
+  const p = canvasPoint(e); p[0] = clamp(p[0], PLOT[0], PLOT[2]); p[1] = clamp(p[1], PLOT[1], PLOT[3]);
+  if (drag.which === "p1") game.setLine(p, game.p2);
+  else if (drag.which === "p2") game.setLine(game.p1, p);
+  else if (dist(p, drag.start) > 40) game.setLine(drag.start, p);   // 빈 곳에서 끌면 새 선
+});
+canvas.addEventListener("pointerup", () => { drag.which = null; });
+window.addEventListener("keydown", e => {
+  if (!game || overlayOpen()) return;
+  if (e.key === " ") { e.preventDefault(); if (game.state === S.DRAW) game.confirm(now_()); else if (game.canContinue(now_())) game.advance(now_()); }
+  else if (e.key === "r" || e.key === "R") game.startStage(now_());
+});
+
+function paintBackground() {
+  const gr = ctx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#f7f8fb"); gr.addColorStop(1, "#e9edf4");
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+}
+function loop() {
+  const now = now_();
+  let pev = null;
+  if (condition === "hand" && video.readyState >= 2) {
+    if (view.hideVideo) paintBackground();
+    else { ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); ctx.drawImage(video, 0, 0, W, H); ctx.restore();
+      ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.fillRect(0, 0, W, H); }
+    if (landmarker && video.currentTime !== lastVideoTime) {
+      lastVideoTime = video.currentTime;
+      const res = landmarker.detectForVideo(video, performance.now());
+      hands = (res.landmarks || []).map(h => h.map(l => [(1 - l.x) * W, l.y * H]));
+      hand = hands[0] || null;
+      if (game && !overlayOpen()) {
+        if (hands.length === 1) pev = pinchUpdate(hands[0]); else { pinch.on = false; }
+        game.handInput(hands, pev, now);
+      }
+    }
+  } else paintBackground();
+  if (game) {
+    try {
+      render(game, now);
+      for (const h of hands) {
+        for (const [a, b] of HAND_CONN) seg(h[a], h[b], "rgba(60,80,130,0.55)", 2);
+        drawLandmarks(ctx, h, [8]);
+      }
+      if (hands.length && !overlayOpen() && game.state === S.DRAW) {   // 신체 → 수치 (DP2-1)
+        for (const h of hands.slice(0, 2)) {
+          const d = toData(h[8]);
+          if (inPlot(h[8])) drawReadout(ctx, h[8], [`검지 끝(8번) → 기온 ${d[0].toFixed(1)}°C, 판매량 ${Math.round(d[1])}개`]);
+        }
+      }
+      if (pinch.on && hands.length === 1) seg(pinch.start, pinch.last, C.ACC, 4, [10, 7]);
+    } catch (e) { console.error(e); }
+  }
+  requestAnimationFrame(loop);
+}
+
+async function setupHand(status) {
+  status("카메라를 켜는 중… (권한을 허용해 주세요)");
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, facingMode: "user" }, audio: false });
+  video.srcObject = stream; await video.play();
+  status("손 인식 모델을 불러오는 중… (처음엔 10초 정도 걸릴 수 있어요)");
+  const { HandLandmarker, FilesetResolver } = await import(`${MP_URL}/vision_bundle.mjs`);
+  const fileset = await FilesetResolver.forVisionTasks(`${MP_URL}/wasm`);
+  const opts = d => ({ baseOptions: { modelAssetPath: MODEL_URL, delegate: d }, runningMode: "VIDEO", numHands: 2,
+    minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
+  try { landmarker = await HandLandmarker.createFromOptions(fileset, opts("GPU")); }
+  catch { landmarker = await HandLandmarker.createFromOptions(fileset, opts("CPU")); }
+}
+document.getElementById("go").addEventListener("click", async () => {
+  const btn = document.getElementById("go"), st = document.getElementById("status");
+  const status = m => (st.textContent = m);
+  const studentId = document.getElementById("sid").value.trim(), studentName = document.getElementById("name").value.trim();
+  const player = [studentId, studentName].filter(Boolean).join(" ") || "guest";
+  try { const prevInfo = JSON.parse(localStorage.getItem("mtl_info") || "{}");
+    localStorage.setItem("mtl_info", JSON.stringify({ ...prevInfo, studentId, studentName })); } catch {}
+  condition = document.getElementById("mode").value;
+  btn.disabled = true;
+  if (condition === "hand") {
+    try { await setupHand(status); }
+    catch (e) { console.error(e); btn.disabled = false;
+      offerMouseFallback(st, "웹캠이나 손 인식을 시작하지 못했어요. 카메라 권한을 허용했는지 확인해 주세요. 같은 활동을 마우스로도 할 수 있어요."); return; }
+  }
+  document.getElementById("start").style.display = "none";
+  game = new Activity(player, condition, now_());
+  game.studentId = studentId; game.studentName = studentName;
+  if (condition === "hand") { let seen = false; try { seen = sessionStorage.getItem("mtl_privacy") === "1"; } catch {}
+    if (!seen) openPrivacyPanel(() => hand, { onClose: () => { try { sessionStorage.setItem("mtl_privacy", "1"); } catch {} } }); }
+});
+document.getElementById("csv").addEventListener("click", () => {
+  if (!game || !game.logs.length) { alert("아직 저장할 기록이 없어요."); return; }
+  const cols = Object.keys(game.logs[0]);
+  const esc = v => (v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  const csv = "﻿" + [cols.join(","), ...game.logs.map(r => cols.map(c => esc(r[c])).join(","))].join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = `trend_log_${game.player}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+});
+window.__trend = { get game() { return game; }, S, toPx, toData, leastSquares, sse };
+try { const s = JSON.parse(localStorage.getItem("mtl_info") || "{}");
+  if (s.studentId) document.getElementById("sid").value = s.studentId;
+  if (s.studentName) document.getElementById("name").value = s.studentName; } catch {}
+addDataNotice("손 점 21개의 (x, y) 좌표만 사용해요. 두 손 검지 끝(8번)이 선의 두 끝이 돼요.", () => hand);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

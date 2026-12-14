@@ -14,66 +14,19 @@
   - 입력 방식: 손(웹캠) / 마우스·터치  → 연구 비교 조건으로 사용 가능 (기록에 condition으로 저장)
   - 기록: 'CSV 저장' 버튼으로 내려받기 + 구글 시트 자동 수집(common/sheet.js의 SHEET_API 설정 시)
 -->
-<style>
-  html, body { margin: 0; height: 100%; background: #eef1f6; overflow: hidden;
-    font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
-  #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
-  canvas { width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); display: block; touch-action: none; }
-  #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-    background: rgba(238, 241, 246, .97); color: #22222a; z-index: 10; }
-  .box { background: #ffffff; border: 1px solid #dde1ea; border-radius: 20px; padding: 34px 44px;
-    width: min(520px, 88vw); text-align: center; box-shadow: 0 10px 40px rgba(40,50,80,.15); }
-  .box h1 { margin: 0 0 4px; font-size: 34px; }
-  .box .sub { margin: 0 0 22px; color: #7a4fd6; }
-  .box label { display: block; text-align: left; margin: 14px 0 6px; color: #666; font-size: 14px; }
-  .box input, .box select { width: 100%; box-sizing: border-box; padding: 11px 12px; border-radius: 10px;
-    border: 1px solid #cfd4de; background: #fff; color: #22222a; font-size: 16px; font-family: inherit; }
-  .box button { margin-top: 22px; width: 100%; padding: 13px; border: 0; border-radius: 12px;
-    background: #7a4fd6; color: #fff; font-size: 18px; font-weight: 700; cursor: pointer; font-family: inherit; }
-  .box button:disabled { opacity: .5; cursor: wait; }
-  #status { min-height: 22px; margin: 14px 0 0; color: #0b8fcf; font-size: 14px; }
-  .tip { color: #888; font-size: 12.5px; line-height: 1.6; margin: 12px 0 0; }
-  #tools { position: fixed; right: 12px; bottom: 10px; z-index: 5; display: flex; gap: 8px; }
-  #tools button, #tools a { padding: 7px 12px; border-radius: 9px; border: 1px solid #cfd4de; background: rgba(255,255,255,.92);
-    color: #333; font-size: 13px; cursor: pointer; font-family: inherit; text-decoration: none; }
-</style>
+<link rel="stylesheet" href="../common/ui.css?v=1">
 </head>
-<body>
+<body class="activity">
 <div id="wrap"><canvas id="c" width="1280" height="720"></canvas></div>
 <video id="v" playsinline muted style="display:none"></video>
 
-<div id="start">
-  <div class="box">
-    <h1>🍎 과일 베기</h1>
-    <p class="sub">내가 퍼셉트론! — 결정 경계로 배우는 인공지능</p>
-    <div style="display:flex;gap:10px">
-      <div style="width:150px"><label for="sid">학번</label>
-        <input id="sid" placeholder="예: 10701" maxlength="10" inputmode="numeric" autocomplete="off"></div>
-      <div style="flex:1"><label for="name">이름 <span style="color:#999">(기록용 — 순위표엔 안 보여요)</span></label>
-        <input id="name" placeholder="예: 홍길동" maxlength="20" autocomplete="off"></div>
-    </div>
-    <div style="display:flex;gap:10px">
-      <div style="flex:1"><label for="nick">닉네임 <span style="color:#999">(순위표에 표시)</span></label>
-        <input id="nick" placeholder="예: 사과킬러" maxlength="12" autocomplete="off"></div>
-      <div style="width:130px"><label for="room">반 코드</label>
-        <input id="room" placeholder="예: 1-7" maxlength="10" autocomplete="off"></div>
-    </div>
-    <label for="mode">입력 방식</label>
-    <select id="mode">
-      <option value="hand">손 (웹캠) — 엄지·검지를 붙인 채 끌었다 떼면 베기</option>
-      <option value="mouse">마우스·터치 — 드래그해서 베기</option>
-    </select>
-    <button id="go">시작하기</button>
-    <a href="../" style="display:block;margin-top:12px;color:#7a4fd6;font-size:14px;text-decoration:none">🏠 학습 활동 목록으로</a>
-    <p id="status"></p>
-    <p class="tip">웹캠 모드는 카메라 권한을 허용해야 해요.<br>영상은 이 컴퓨터 안에서만 처리되고 어디에도 전송되지 않아요.</p>
-  </div>
-</div>
+<div id="start"></div>
 <div id="tools"><a href="../">🏠 홈</a><button id="csv">기록 CSV 저장</button></div>
 
 <script type="module">
 import { sendToSheet, setupLeaderboard } from "../common/sheet.js?v=3";
-import { GAMIFY, askChoice, askReflection, drawClassBars, drawLandmarks, drawReadout, addDataNotice, hideGameFields, overlayOpen } from "../common/learn.js?v=1";
+import { GAMIFY, askChoice, askReflection, drawClassBars, drawLandmarks, drawReadout, addDataNotice, hideGameFields, overlayOpen, renderStart, offerMouseFallback, openPrivacyPanel, drawStageDots, view } from "../common/learn.js?v=2";
+renderStart({"emoji": "🍎", "goal": "고치기", "title": "과일 가르기: 경계선 고치기", "concept": "1단계부터 차례로 열려요: 경계선 → 선의 숫자 → 선을 고치는 규칙", "desc": "사과와 블루베리를 한 번에 가르는 선을 그어요. 틀린 과일을 보고 선을 직접 고쳐 본 다음, 컴퓨터가 같은 과일을 보고 선을 어떻게 고치는지 비교해요.", "handHint": "엄지·검지를 붙인 채 끌었다 떼면 선이 그어져요", "mouseHint": "드래그해서 선을 그어요"});
 const GAME_ID = "fruit";
 // =====================================================================
 // 설정
@@ -98,7 +51,7 @@ const RANKS = [[0, "견습생"], [300, "과일 칼잡이"], [700, "데이터 닌
 const HAND_CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 const C = { WHITE: "#ffffff", TEXT: "#26262e", GRAY: "#6b6b78", CYAN: "#0b8fcf", GREEN: "#1fa35a", GOLD: "#d99a00",
-  ORANGE: "#e8790c", APPLE: "#e63c3c", BERRY: "#326ec8", RED: "#e23b3b", PURPLE: "#7a4fd6" };
+  ORANGE: "#e8790c", APPLE: "#e63c3c", BERRY: "#326ec8", RED: "#e23b3b", PURPLE: "#6b4fd6" };
 const FONT = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif';
 const INSIGHT = [
   ["내가 벤 선은 하나의 식이에요:   w1·x + w2·y + b = 0", "Q. 선을 기울이면 어떤 숫자가 바뀔까?  평행하게 옮기면?"],
@@ -616,10 +569,11 @@ function drawFruits(g, markWrong = null) {
   }
 }
 function drawHud(g, now) {
-  panel(20, 12, W - 20, 120);
+  panel(20, 12, W - 20, 120, { fill: "rgba(255,255,255,0.94)", r: 18, stroke: "rgba(30,40,70,0.08)" });
   const st = g.st;
-  text(st.name, 45, 50, { size: 30, bold: true, align: "left", color: st.kind === "xor" ? C.ORANGE : C.GOLD });
-  text(st.title, 45, 90, { size: 21, align: "left" });
+  text(st.title, 45, 50, { size: 27, bold: true, align: "left", color: C.TEXT, shadow: false });
+  const dx = drawStageDots(ctx, 46, 92, STAGES.length, g.stageIdx);
+  text(`${g.stageIdx + 1} / ${STAGES.length}단계`, dx + 8, 92, { size: 15, align: "left", color: C.GRAY, shadow: false });
   const cx = W / 2;
   if (AIMING.has(g.state)) {
     const lim = g.state === S.AIM ? WAVE_TIME : g.state === S.AIM2 ? WAVE2_TIME : MAN_TIME, rem = Math.max(0, lim - (now - g.tWave));
@@ -831,14 +785,21 @@ window.addEventListener("keydown", e => {
   game.onKey(e.key, performance.now() / 1000);
 });
 
+function paintBackground() {
+  const gr = ctx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#f7f8fb"); gr.addColorStop(1, "#e9edf4");
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+}
 function loop() {
   const now = performance.now() / 1000;
   const dt = prev === null ? 0 : Math.min(0.1, now - prev); prev = now;
 
   // 배경: 웹캠(거울 모드) 또는 단색
   if (condition === "hand" && video.readyState >= 2) {
-    ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); ctx.drawImage(video, 0, 0, W, H); ctx.restore();
-    ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.fillRect(0, 0, W, H);
+    if (view.hideVideo) paintBackground();   // 내 영상 숨기기: 손 점만 보임
+    else {
+      ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); ctx.drawImage(video, 0, 0, W, H); ctx.restore();
+      ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.fillRect(0, 0, W, H);
+    }
     if (landmarker && video.currentTime !== lastVideoTime) {
       lastVideoTime = video.currentTime;
       const res = landmarker.detectForVideo(video, performance.now());
@@ -861,7 +822,7 @@ function loop() {
       else if (pd === "click") { if (!AIMING.has(game.state) && game.canContinue(now)) game.advance(now); }
       else game.onSlash(pd[0], pd[1], now);
     }
-    game.update(dt, now);
+    if (!overlayOpen()) game.update(dt, now);
     render(game, now);
     if (hand) {
       drawHand(hand);
@@ -911,12 +872,15 @@ document.getElementById("go").addEventListener("click", async () => {
     try { await setupHand(status); }
     catch (e) {
       console.error(e);
-      status("웹캠이나 손 인식을 시작하지 못했어요. https 주소인지, 카메라 권한을 허용했는지 확인하세요. (마우스 방식은 바로 가능)");
+      offerMouseFallback(st, "웹캠이나 손 인식을 시작하지 못했어요. 카메라 권한을 허용했는지 확인해 주세요. 같은 활동을 마우스로도 할 수 있어요.");
       btn.disabled = false; return;
     }
   }
   document.getElementById("start").style.display = "none";
   game = new Game(player, condition, performance.now() / 1000);
+  // 손 모드 첫 시작: 카메라가 무엇을 쓰는지 직접 확인 (한 번만)
+  if (condition === "hand") { let seen = false; try { seen = sessionStorage.getItem("mtl_privacy") === "1"; } catch {}
+    if (!seen) openPrivacyPanel(() => hand, { onClose: () => { try { sessionStorage.setItem("mtl_privacy", "1"); } catch {} } }); }
   game.nickname = nickname; game.room = room; game.studentId = studentId; game.studentName = studentName;
 });
 
@@ -939,8 +903,7 @@ try { const s = JSON.parse(localStorage.getItem("mtl_info") || "{}");
   if (s.studentName) document.getElementById("name").value = s.studentName;
   if (s.nickname) document.getElementById("nick").value = s.nickname;
   if (s.room) document.getElementById("room").value = s.room; } catch {}
-hideGameFields();
-addDataNotice("손 특징점 21개의 (x, y) 좌표만 사용해요. 베기에는 엄지 끝(4번)과 검지 끝(8번)의 중점을 써요.");
+addDataNotice("손 점 21개의 (x, y) 좌표만 사용해요. 선 긋기에는 엄지 끝(4번)과 검지 끝(8번)의 중점을 써요.", () => hand);
 if (GAMIFY) setupLeaderboard(GAME_ID, () => ({ room: game ? game.room : document.getElementById("room").value.trim(),
                                    nickname: game ? game.nickname : "" }));
 requestAnimationFrame(loop);
